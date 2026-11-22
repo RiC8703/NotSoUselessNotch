@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = NowPlayingStore()
     private let lockMonitor = LockMonitor()
     private var lockScreen: LockScreenController!
+    private var island: IslandController!
+    private var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -22,10 +24,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let cardBottom = args.first(where: { $0.hasPrefix("--card-bottom=") })
             .flatMap { Double($0.dropFirst("--card-bottom=".count)) } ?? 0.21
         lockScreen = LockScreenController(store: store, glass: glass, preview: preview, cardBottom: CGFloat(cardBottom))
+        island = IslandController(store: store)
+        setUpStatusItem()
         store.start()
 
         lockMonitor.onChange = { [weak self] locked in self?.lockScreen.setLocked(locked) }
         lockMonitor.start()
+    }
+}
+
+extension AppDelegate {
+    /// Menu bar icon: the only way to quit a Dock-less app.
+    func setUpStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "NotSoUselessNotch")
+        let menu = NSMenu()
+        let title = NSMenuItem(title: "NotSoUselessNotch", action: nil, keyEquivalent: "")
+        title.isEnabled = false
+        menu.addItem(title)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit NotSoUselessNotch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        statusItem.menu = menu
     }
 }
 

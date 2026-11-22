@@ -80,6 +80,13 @@ final class NowPlayingStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.refresh() }
     }
 
+    /// Nothing loaded: start music in Spotify if it's installed, else Music.
+    func startPlayback() {
+        let hasSpotify = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil
+        bridge.send(.play, to: hasSpotify ? .spotify : .music)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.refresh() }
+    }
+
     func refresh() {
         bridge.fetch { [weak self] snapshot in
             self?.apply(snapshot)

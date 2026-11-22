@@ -47,7 +47,7 @@ From needlex-mac `mac.rs`/`lock.rs`, also the approach used by other lock-screen
 4. `orderFrontRegardless()`. Destroy the window or space on unlock.
 5. Input: the lock window ignores mouse events by default. A ~40 ms loop turns on hit-testing only while the cursor is over buttons. Fade the overlay away when the user starts typing a password or moves to the bottom (login field).
 
-> **✅ Spike confirmed (2026-11-22, macOS 27.2.1, `Spikes/LockScreenSpike/`):** the card appeared about 30 ms after the lock, clicks reached it, and it worked again on a second lock with the same space. Notes:
+> **✅ Spike confirmed (2026-11-22, macOS 27.2.1; spike code removed, see commit `3828d47`):** the card appeared about 30 ms after the lock, clicks reached it, and it worked again on a second lock with the same space. Notes:
 > - `SLSShowSpaces` and `SLSSpaceAddWindowsAndRemoveFromSpaces` act as **void**. Their return register is garbage, so don't check it.
 > - `SLSCopySpacesForWindows` doesn't report custom spaces. After a successful move it returns `[]`, while a normal window returns e.g. `[19, 1]`.
 > - With a small, card-sized window there was no need for the click-through toggling loop. That loop is only needed once the window covers the full screen.

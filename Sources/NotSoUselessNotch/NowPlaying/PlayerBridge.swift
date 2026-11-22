@@ -24,11 +24,14 @@ struct PlayerSnapshot: Equatable {
 
 enum PlayerCommand: Equatable {
     case playPause, next, previous
+    /// Starts playback (launches the player if needed).
+    case play
     case seek(Double)
 
     func script(for app: PlayerApp) -> String {
         switch self {
         case .playPause: return "tell application \"\(app.appName)\" to playpause"
+        case .play: return "tell application \"\(app.appName)\" to play"
         case .next: return "tell application \"\(app.appName)\" to next track"
         // Music's "back track" behaves like the on-screen button (restart, then previous).
         case .previous: return app == .music
