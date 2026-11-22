@@ -24,7 +24,15 @@ struct NotchMetrics {
 }
 
 enum IslandPhase: String {
-    case closed, peek, open
+    /// `drop`: a file is being dragged near the notch; the island becomes a drop zone.
+    case closed, peek, open, drop
+}
+
+/// What the island has to show, which decides its size.
+struct IslandContent: Equatable {
+    var hasTrack: Bool
+    var trayCount: Int
+    var hasTray: Bool { trayCount > 0 }
 }
 
 /// Every size and radius the island can take, in one place, so the view and the
@@ -37,23 +45,30 @@ struct IslandGeometry {
     /// Gap above a floating island (no notch).
     var topInset: CGFloat { notch.hasNotch ? 0 : 6 }
     /// The panel is fixed at the largest size; the island morphs inside it.
-    var panelSize: CGSize { CGSize(width: 640, height: notch.height + 240) }
+    var panelSize: CGSize { CGSize(width: 640, height: notch.height + 300) }
 
-    func size(_ phase: IslandPhase, hasTrack: Bool) -> CGSize {
+    /// Height of the tray row (header + tiles) inside the open island.
+    static let trayHeight: CGFloat = 104
+
+    func size(_ phase: IslandPhase, _ c: IslandContent) -> CGSize {
         let w = notch.width, h = notch.height
-        switch (phase, hasTrack) {
-        case (.closed, false):
+        let busy = c.hasTrack || c.hasTray
+        switch phase {
+        case .closed:
+            if busy { return CGSize(width: w + side * 2, height: h) }
             return notch.hasNotch ? CGSize(width: w, height: h) : CGSize(width: 120, height: 28)
-        case (.closed, true):
-            return CGSize(width: w + side * 2, height: h)
-        case (.peek, false):
+        case .peek:
+            if busy { return CGSize(width: w + side * 2 + 70, height: h + 30) }
             return notch.hasNotch ? CGSize(width: w + 24, height: h + 4) : CGSize(width: 140, height: 32)
-        case (.peek, true):
-            return CGSize(width: w + side * 2 + 70, height: h + 30)
-        case (.open, false):
-            return CGSize(width: 420, height: h + 92)
-        case (.open, true):
-            return CGSize(width: 460, height: h + 160)
+        case .open:
+            switch (c.hasTrack, c.hasTray) {
+            case (true, true): return CGSize(width: 480, height: h + 160 + Self.trayHeight)
+            case (true, false): return CGSize(width: 460, height: h + 160)
+            case (false, true): return CGSize(width: 480, height: h + Self.trayHeight + 22)
+            case (false, false): return CGSize(width: 420, height: h + 92)
+            }
+        case .drop:
+            return CGSize(width: 480, height: h + 124)
         }
     }
 
@@ -61,19 +76,19 @@ struct IslandGeometry {
         switch phase {
         case .closed: return notch.hasNotch ? 10 : 14
         case .peek: return 16
-        case .open: return 32
+        case .open, .drop: return 32
         }
     }
 
     /// The little concave "ears" where the island meets the top edge of the screen.
     func topRadius(_ phase: IslandPhase) -> CGFloat {
         guard notch.hasNotch else { return 0 }
-        return phase == .open ? 12 : 6
+        return phase == .open || phase == .drop ? 12 : 6
     }
 
     /// The island's frame in global screen coordinates (AppKit, bottom-left origin).
-    func frame(_ phase: IslandPhase, hasTrack: Bool) -> CGRect {
-        let s = size(phase, hasTrack: hasTrack)
+    func frame(_ phase: IslandPhase, _ c: IslandContent) -> CGRect {
+        let s = size(phase, c)
         let f = notch.screen.frame
         return CGRect(x: f.midX - s.width / 2, y: f.maxY - topInset - s.height, width: s.width, height: s.height)
     }

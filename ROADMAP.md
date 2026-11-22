@@ -251,6 +251,9 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 - ✅ M3 (LRCLIB lyrics engine: scored matching, cache, estimated word timing)
 - ✅ M4 (glass player on the lock screen)
 - ✅ M5 (big cover → Lines lyrics on the lock screen, with keep-awake and tap-to-seek)
+- ✅ M2 (notch island: opens on hover, cover-colour background, floating pill on Macs without a notch)
+- ✅ M2b (file tray: drag a file near the notch to drop it, drag it back out; references or ⌘ copies, 24 h expiry)
+- Builds are signed with the Apple Development identity so macOS keeps permissions across rebuilds.
 - Click order on the lock screen: card → cover → lyrics. Typing the password returns to the card; media keys and clicks don't.
 
 | # | Milestone | Proof |

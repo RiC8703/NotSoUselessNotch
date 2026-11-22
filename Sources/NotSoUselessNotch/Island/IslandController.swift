@@ -1,26 +1,81 @@
 import AppKit
 import SwiftUI
 
-/// Hosting view that takes the first click (the panel never becomes key).
+/// Hosting view that takes the first click (the panel never becomes key) and accepts file drops
+/// for the tray while the island is a drop zone.
 private final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    /// The drop zone in global screen coordinates, or nil when not accepting drops.
+    var dropFrame: () -> CGRect? = { nil }
+    var onTargetChange: (Bool) -> Void = { _ in }
+    var onDrop: (NSPasteboard, _ copy: Bool) -> Bool = { _, _ in false }
+
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        registerForDraggedTypes(TrayStore.acceptedTypes)
+    }
+
+    @MainActor required dynamic init?(coder: NSCoder) { fatalError("not used") }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func operation(for sender: NSDraggingInfo) -> NSDragOperation {
+        // Our own tray items dragged back over the island: not a drop.
+        guard sender.draggingSource == nil, let window, let zone = dropFrame() else { return [] }
+        return zone.contains(window.convertPoint(toScreen: sender.draggingLocation)) ? .copy : []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let op = operation(for: sender)
+        onTargetChange(op != [])
+        return op
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let op = operation(for: sender)
+        onTargetChange(op != [])
+        return op
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onTargetChange(false)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onTargetChange(false)
+        guard operation(for: sender) != [] else { return false }
+        return onDrop(sender.draggingPasteboard, NSEvent.modifierFlags.contains(.command))
+    }
 }
 
-/// Owns the island panel over the notch: hover to peek, click to open, leave to close.
+/// Owns the island panel over the notch: hover (or click) to open, leave to close,
+/// and drag a file near it to drop it in the tray.
 ///
 /// The panel is a fixed transparent rectangle; the island morphs inside it. A 30 ms loop
-/// handles hover and makes the panel take the mouse only over the island itself, so the
-/// menu bar around it keeps working.
+/// handles hover and drag detection, and makes the panel take the mouse only over the
+/// island itself, so the menu bar around it keeps working.
 final class IslandController {
     private let store: NowPlayingStore
+    private let tray: TrayStore
     private let state = IslandState()
     private let geometry: IslandGeometry
     private let panel: NSPanel
     private var timer: Timer?
     private var closeWork: DispatchWorkItem?
+    private var openWork: DispatchWorkItem?
 
-    init(store: NowPlayingStore) {
+    // Drag detection: a file drag is in progress when the drag pasteboard changed while
+    // the button is held, and it carries something the tray accepts.
+    private var dragBaseline = NSPasteboard(name: .drag).changeCount
+    private var fileDragActive = false
+
+    /// While a file is being dragged out of the tray, the island shows only the tray.
+    private var content: IslandContent {
+        IslandContent(hasTrack: store.track != nil && !tray.isDraggingOut, trayCount: tray.items.count)
+    }
+
+    init(store: NowPlayingStore, tray: TrayStore) {
         self.store = store
+        self.tray = tray
         geometry = IslandGeometry(notch: NotchMetrics.detect())
         Log.write("island: notch \(Int(geometry.notch.width))×\(Int(geometry.notch.height)) hasNotch=\(geometry.notch.hasNotch)")
 
@@ -37,11 +92,22 @@ final class IslandController {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
 
-        let root = IslandView(store: store, state: state, geometry: geometry) { [weak self] in
+        let root = IslandView(store: store, tray: tray, state: state, geometry: geometry) { [weak self] in
             self?.open()
         }
         let hosting = IslandHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: geometry.panelSize)
+        hosting.dropFrame = { [weak self] in
+            guard let self, self.state.phase == .drop else { return nil }
+            return self.geometry.frame(.drop, self.content)
+        }
+        hosting.onTargetChange = { [weak self] targeted in
+            guard let self, self.state.dropTargeted != targeted else { return }
+            self.state.dropTargeted = targeted
+        }
+        hosting.onDrop = { [weak self] pasteboard, copy in
+            self?.handleDrop(pasteboard, copy: copy) ?? false
+        }
         panel.contentView = hosting
         panel.setFrame(geometry.panelFrame, display: true)
         panel.orderFrontRegardless()
@@ -57,9 +123,12 @@ final class IslandController {
     }
 
     private func open() {
+        openWork?.cancel()
+        openWork = nil
         guard state.phase != .open else { return }
         closeWork?.cancel()
-        withAnimation(IslandView.spring) { state.phase = .open }
+        closeWork = nil
+        setPhase(.open)
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
     }
 
@@ -68,22 +137,106 @@ final class IslandController {
         withAnimation(IslandView.spring) { state.phase = phase }
     }
 
+    private func handleDrop(_ pasteboard: NSPasteboard, copy: Bool) -> Bool {
+        let added = tray.add(from: pasteboard, copy: copy)
+        Log.write("tray: drop \(added ? "accepted" : "had nothing usable")\(copy ? " (copy)" : "")")
+        if added {
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            // Show the tray with the new item; hover logic closes it once the cursor leaves.
+            setPhase(.open)
+        }
+        return added
+    }
+
+    // MARK: Loop
+
     private func tick() {
         let mouse = NSEvent.mouseLocation
-        let hasTrack = store.track != nil
-        let island = geometry.frame(state.phase, hasTrack: hasTrack)
-        // A little slack so the edge doesn't flicker, and the whole notch counts as "on it".
-        let hoverZone = island.union(geometry.frame(.closed, hasTrack: hasTrack)).insetBy(dx: -6, dy: -6)
-        let inside = hoverZone.contains(mouse)
+        updateDragState()
 
-        if inside {
+        if fileDragActive {
+            tickDrag(mouse)
+        } else {
+            tickHover(mouse)
+        }
+
+        let island = geometry.frame(state.phase, content)
+        let ignore = !island.contains(mouse)
+        if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
+    }
+
+    private func updateDragState() {
+        let pressed = NSEvent.pressedMouseButtons & 1 != 0
+        let pasteboard = NSPasteboard(name: .drag)
+
+        if !pressed {
+            dragBaseline = pasteboard.changeCount
+            if fileDragActive {
+                fileDragActive = false
+                // Let a drop that's being delivered finish before the zone shrinks.
+                if state.phase == .drop {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                        guard let self, self.state.phase == .drop else { return }
+                        self.state.dropTargeted = false
+                        self.setPhase(.closed)
+                    }
+                }
+            }
+            return
+        }
+
+        guard !fileDragActive, !tray.isDraggingOut, pasteboard.changeCount != dragBaseline else { return }
+        let types = Set(pasteboard.types ?? [])
+        if !types.isDisjoint(with: TrayStore.acceptedTypes) {
+            fileDragActive = true
+        } else {
+            dragBaseline = pasteboard.changeCount // some other kind of drag; ignore it
+        }
+    }
+
+    /// While a file is dragged: become a drop zone when the cursor comes near the notch.
+    private func tickDrag(_ mouse: NSPoint) {
+        let near = geometry.frame(.closed, content).insetBy(dx: -240, dy: -150)
+        let zone = geometry.frame(.drop, content).insetBy(dx: -30, dy: -30)
+        let attract = state.phase == .drop ? near.union(zone) : near
+
+        if attract.contains(mouse) {
             closeWork?.cancel()
             closeWork = nil
-            if state.phase == .closed {
-                setPhase(.peek)
+            if state.phase != .drop {
+                setPhase(.drop)
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
-        } else if state.phase != .closed, closeWork == nil {
+        } else if state.phase == .drop {
+            state.dropTargeted = false
+            setPhase(.closed)
+        }
+    }
+
+    /// Normal hover: open after a short dwell (no click needed), close after the cursor leaves.
+    private func tickHover(_ mouse: NSPoint) {
+        let island = geometry.frame(state.phase, content)
+        // A little slack so the edge doesn't flicker, and the whole notch counts as "on it".
+        let hoverZone = island.union(geometry.frame(.closed, content)).insetBy(dx: -6, dy: -6)
+
+        if hoverZone.contains(mouse) || tray.isDraggingOut {
+            closeWork?.cancel()
+            closeWork = nil
+            if state.phase == .closed, openWork == nil {
+                // The dwell stops a cursor passing along the menu bar from popping it open.
+                let work = DispatchWorkItem { [weak self] in
+                    self?.openWork = nil
+                    self?.open()
+                }
+                openWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+            }
+        } else {
+            openWork?.cancel()
+            openWork = nil
+        }
+
+        if !(hoverZone.contains(mouse) || tray.isDraggingOut), state.phase != .closed, closeWork == nil {
             // Open lingers a little longer than peek, so a quick overshoot doesn't close it.
             let delay = state.phase == .open ? 0.35 : 0.12
             let work = DispatchWorkItem { [weak self] in
@@ -93,8 +246,5 @@ final class IslandController {
             closeWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
-
-        let ignore = !island.contains(mouse)
-        if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
     }
 }

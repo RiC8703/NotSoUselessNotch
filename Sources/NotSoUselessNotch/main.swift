@@ -7,6 +7,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = NowPlayingStore()
+    private let tray = TrayStore()
     private let lockMonitor = LockMonitor()
     private var lockScreen: LockScreenController!
     private var island: IslandController!
@@ -24,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let cardBottom = args.first(where: { $0.hasPrefix("--card-bottom=") })
             .flatMap { Double($0.dropFirst("--card-bottom=".count)) } ?? 0.21
         lockScreen = LockScreenController(store: store, glass: glass, preview: preview, cardBottom: CGFloat(cardBottom))
-        island = IslandController(store: store)
+        island = IslandController(store: store, tray: tray)
         setUpStatusItem()
         store.start()
 
