@@ -50,13 +50,14 @@ extension AppDelegate {
         for style in LyricsStyle.allCases {
             let item = NSMenuItem(title: style.title, action: #selector(chooseLyricsStyle(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = style.rawValue
+            item.representedObject = "lyrics:" + style.rawValue
             item.image = NSImage(systemSymbolName: style.symbol, accessibilityDescription: nil)
             styles.addItem(item)
         }
         styles.delegate = self
         styleItem.submenu = styles
         menu.addItem(styleItem)
+
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit NotSoUselessNotch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -66,13 +67,14 @@ extension AppDelegate {
 
 extension AppDelegate: NSMenuDelegate {
     @objc func chooseLyricsStyle(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let style = LyricsStyle(rawValue: raw) else { return }
+        guard let tag = sender.representedObject as? String,
+              let style = LyricsStyle(rawValue: String(tag.dropFirst("lyrics:".count))) else { return }
         AppSettings.shared.lyricsStyle = style
     }
 
-    /// Tick the current style each time the submenu opens.
+    /// Tick the current lyrics style each time the submenu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let current = AppSettings.shared.lyricsStyle.rawValue
+        let current = "lyrics:" + AppSettings.shared.lyricsStyle.rawValue
         for item in menu.items {
             item.state = (item.representedObject as? String) == current ? .on : .off
         }

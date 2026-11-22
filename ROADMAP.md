@@ -209,7 +209,9 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 
 ---
 
-## 7. Phase 6: Desktop surfaces (weeks 7–8)
+## 7. Phase 6: Desktop surfaces (dropped)
+
+> **Dropped (2026-11-22):** built once, then removed by choice; not wanted for this project. Kept here for reference only.
 
 - [ ] `DesktopWindow` per display at `CGWindowLevelForKey(.desktopWindow) + 1`, below desktop icons, `ignoresMouseEvents` except on controls, `[.canJoinAllSpaces, .stationary]`.
 - [ ] **Turntable**: a vinyl `Canvas` with grooves, the cover as the label, rotation at 33⅓ rpm only while playing (ease in and out on play/pause), a tonearm, and the sleeve beside it.
@@ -266,7 +268,7 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 | M4 | **Lock screen MVP** | Glass player under the clock, with working play/pause/skip while locked |
 | M5 | Lock lyrics | Big cover → full-screen Lines style on the lock screen |
 | M6 | All 5 styles | Lines, Big Words, Lens, Stars and Terminal on lock and desktop |
-| M7 | Desktop + Beat Glow | Turntable/Sleeve/Aura, edge glow reacting to audio |
+| M7 | Beat Glow | Edge glow reacting to audio (desktop surfaces dropped) |
 | M8 | Live wallpapers | 3+ scenes, audio-reactive, usable as lyrics background |
 | M9 | Ship | Notarized DMG, settings, updates, onboarding |
 
