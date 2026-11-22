@@ -118,17 +118,19 @@ struct LockPlayerView: View {
     // MARK: Lyrics
 
     private var lyricsLayout: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
-                LockClock(compact: true)
-                    .padding(.top, 34)
-                LyricsContent(store: store)
-                    .frame(width: min(geo.size.width * 0.64, 980))
-                    .frame(maxHeight: .infinity)
-                miniPlayer
-                    .padding(.bottom, 36)
+        VStack(spacing: 0) {
+            // Same clock, same place as the big-cover mode, so it doesn't jump between them.
+            ZStack(alignment: .top) {
+                LockClock(compact: false)
+                LyricsStylePill()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 36)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .padding(.top, 70)
+            LyricsContent(store: store)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            miniPlayer
+                .padding(.bottom, 36)
         }
         .foregroundStyle(.white)
         .transition(.opacity)
@@ -162,12 +164,21 @@ struct LockPlayerView: View {
 
 private struct LyricsContent: View {
     @ObservedObject var store: NowPlayingStore
+    @ObservedObject private var settings = AppSettings.shared
+
+    /// The cover's colour, lifted so it reads on the dark lyrics background.
+    private var accent: Color { Color(nsColor: store.tint.blended(withFraction: 0.35, of: .white) ?? store.tint) }
 
     var body: some View {
         switch store.lyrics {
         case .synced(let lyrics):
-            LinesLyricsView(store: store, lyrics: lyrics)
-                .id(store.track?.id) // fresh scroll position per song
+            GeometryReader { geo in
+                styled(lyrics, size: geo.size)
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .id("\(store.track?.id ?? "")-\(settings.lyricsStyle.rawValue)") // fresh state per song and style
+            .transition(.opacity.combined(with: .blur(10)))
+            .animation(.easeInOut(duration: 0.4), value: settings.lyricsStyle)
         case .plain(let lines):
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -180,12 +191,31 @@ private struct LyricsContent: View {
                 .padding(.vertical, 60)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: 980)
         case .loading, .idle:
             Message(text: "Loading lyrics…", size: 22)
         case .instrumental:
             Message(text: "♪ Instrumental", size: 30)
         case .notFound:
             Message(text: "No lyrics for this song", size: 26)
+        }
+    }
+
+    @ViewBuilder private func styled(_ lyrics: Lyrics, size: CGSize) -> some View {
+        switch settings.lyricsStyle {
+        case .lines:
+            LinesLyricsView(store: store, lyrics: lyrics)
+                .frame(width: min(size.width * 0.64, 980))
+        case .bigWords:
+            BigWordsLyricsView(store: store, lyrics: lyrics, accent: accent)
+        case .lens:
+            LensLyricsView(store: store, lyrics: lyrics)
+                .frame(maxWidth: 1100)
+        case .stars:
+            StarsLyricsView(store: store, lyrics: lyrics, accent: accent)
+        case .terminal:
+            TerminalLyricsView(store: store, lyrics: lyrics)
+                .frame(maxWidth: 1050, maxHeight: 620)
         }
     }
 
@@ -202,6 +232,29 @@ private struct LyricsContent: View {
 }
 
 // MARK: - Pieces
+
+/// Shows the current lyrics style; click to switch to the next one.
+private struct LyricsStylePill: View {
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: settings.lyricsStyle.symbol)
+            Text(settings.lyricsStyle.title)
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).opacity(0.6)
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.white.opacity(0.9))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(.white.opacity(0.12)))
+        .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 1))
+        .contentShape(Capsule())
+        .onPress {
+            withAnimation(.easeInOut(duration: 0.4)) { settings.lyricsStyle = settings.lyricsStyle.next }
+        }
+    }
+}
 
 /// The card's glass: our wallpaper glass, or Apple's Liquid Glass.
 private struct GlassBackground: View {

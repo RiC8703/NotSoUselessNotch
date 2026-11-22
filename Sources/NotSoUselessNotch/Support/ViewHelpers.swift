@@ -7,10 +7,11 @@ extension View {
     }
 }
 
-/// Left-aligned wrapping layout: words flow onto as many rows as they need.
+/// Wrapping layout: words flow onto as many rows as they need (left-aligned or centered rows).
 struct WordFlow: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
+    var alignment: HorizontalAlignment = .leading
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
@@ -23,7 +24,7 @@ struct WordFlow: Layout {
         let rows = arrange(width: bounds.width, subviews: subviews)
         var y = bounds.minY
         for row in rows {
-            var x = bounds.minX
+            var x = alignment == .center ? bounds.minX + (bounds.width - row.width) / 2 : bounds.minX
             for index in row.indices {
                 let size = subviews[index].sizeThatFits(.unspecified)
                 // Baseline-ish alignment: bottom-align within the row.
