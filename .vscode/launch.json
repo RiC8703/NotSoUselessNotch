@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:NotSoUselessNotch}",
+            "name": "Debug NotSoUselessNotch",
+            "target": "NotSoUselessNotch",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug NotSoUselessNotch"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:NotSoUselessNotch}",
+            "name": "Release NotSoUselessNotch",
+            "target": "NotSoUselessNotch",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release NotSoUselessNotch"
+        }
+    ]
+}
