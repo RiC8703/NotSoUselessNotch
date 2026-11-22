@@ -18,6 +18,30 @@ private final class IslandHostingView<Content: View>: NSHostingView<Content> {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Two-finger horizontal swipe: -1 = previous page, +1 = next. (Scrolls over the tray's own
+    /// scroll view never get here: that view handles them first.)
+    var onSwipe: (Int) -> Void = { _ in }
+    private var swipeTotal: CGFloat = 0
+    private var swipeFired = false
+
+    override func scrollWheel(with event: NSEvent) {
+        if event.phase == .began {
+            swipeTotal = 0
+            swipeFired = false
+        }
+        if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
+            swipeTotal += event.scrollingDeltaX
+        }
+        if !swipeFired, abs(swipeTotal) > 40 {
+            swipeFired = true
+            onSwipe(swipeTotal < 0 ? 1 : -1)
+        }
+        if event.phase == .ended || event.phase == .cancelled {
+            swipeTotal = 0
+            swipeFired = false
+        }
+    }
+
     private func operation(for sender: NSDraggingInfo) -> NSDragOperation {
         // Our own tray items dragged back over the island: not a drop.
         guard sender.draggingSource == nil, let window, let zone = dropFrame() else { return [] }
@@ -60,6 +84,11 @@ final class IslandController {
     private var geometry: IslandGeometry
     private var hosting: IslandHostingView<IslandView>!
     private var remeasureWork: DispatchWorkItem?
+    private var hudWork: DispatchWorkItem?
+    private let weather = WeatherService()
+    private let calendar = CalendarService()
+    private let controls = SystemControls()
+    private let headphones = HeadphoneMonitor()
     private let panel: NSPanel
     private var timer: Timer?
     private var closeWork: DispatchWorkItem?
@@ -108,12 +137,16 @@ final class IslandController {
         hosting.onDrop = { [weak self] pasteboard, copy in
             self?.handleDrop(pasteboard, copy: copy) ?? false
         }
+        hosting.onSwipe = { [weak self] direction in self?.swipe(direction) }
         panel.contentView = hosting
         panel.setFrame(geometry.panelFrame, display: true)
         panel.orderFrontRegardless()
 
         timer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
+
+        headphones.onConnect = { [weak self] event in self?.showHeadphones(event) }
+        headphones.start()
 
         // Follow display changes: monitor plugged in or out, lid closed, resolution, wake.
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
@@ -127,7 +160,8 @@ final class IslandController {
     }
 
     private func makeRoot() -> IslandView {
-        IslandView(store: store, tray: tray, state: state, geometry: geometry) { [weak self] in
+        IslandView(store: store, tray: tray, state: state, weather: weather, calendar: calendar,
+                   controls: controls, geometry: geometry) { [weak self] in
             self?.open()
         }
     }
@@ -170,7 +204,34 @@ final class IslandController {
 
     private func setPhase(_ phase: IslandPhase) {
         guard state.phase != phase else { return }
+        if phase != .hud { hudWork?.cancel(); hudWork = nil }
         withAnimation(IslandView.spring) { state.phase = phase }
+        if phase == .closed { state.page = .player }
+    }
+
+    private func swipe(_ direction: Int) {
+        guard state.phase == .open else { return }
+        let pages = IslandPage.allCases
+        let next = state.page.rawValue + direction
+        guard pages.indices.contains(next) else { return }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { state.page = pages[next] }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    /// Headphones connected: drop down briefly with their battery, unless the island is busy.
+    private func showHeadphones(_ event: HeadphoneEvent) {
+        guard state.phase == .closed || state.phase == .hud else { return }
+        Log.write("island: headphones HUD \(event.name) L\(event.left ?? -1) R\(event.right ?? -1) C\(event.caseLevel ?? -1)")
+        state.headphones = event
+        setPhase(.hud)
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        hudWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.state.phase == .hud else { return }
+            self.setPhase(.closed)
+        }
+        hudWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: work)
     }
 
     private func handleDrop(_ pasteboard: NSPasteboard, copy: Bool) -> Bool {
@@ -258,7 +319,7 @@ final class IslandController {
         if hoverZone.contains(mouse) || tray.isDraggingOut {
             closeWork?.cancel()
             closeWork = nil
-            if state.phase == .closed, openWork == nil {
+            if state.phase == .closed || state.phase == .hud, openWork == nil {
                 // The dwell stops a cursor passing along the menu bar from popping it open.
                 let work = DispatchWorkItem { [weak self] in
                     self?.openWork = nil
@@ -272,7 +333,8 @@ final class IslandController {
             openWork = nil
         }
 
-        if !(hoverZone.contains(mouse) || tray.isDraggingOut), state.phase != .closed, closeWork == nil {
+        // (The headphones pop-down closes on its own timer.)
+        if !(hoverZone.contains(mouse) || tray.isDraggingOut), state.phase != .closed, state.phase != .hud, closeWork == nil {
             // Open lingers a little longer than peek, so a quick overshoot doesn't close it.
             let delay = state.phase == .open ? 0.35 : 0.12
             let work = DispatchWorkItem { [weak self] in

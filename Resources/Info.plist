@@ -14,6 +14,9 @@
     <key>NSDownloadsFolderUsageDescription</key><string>Your wallpaper is in Downloads. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
     <key>NSDesktopFolderUsageDescription</key><string>Your wallpaper is on the Desktop. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
     <key>NSDocumentsFolderUsageDescription</key><string>Your wallpaper is in Documents. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
+    <key>NSLocationUsageDescription</key><string>NotSoUselessNotch shows the weather where you are in the notch. Your location is rounded to about 1 km before it is sent to the weather service.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>NotSoUselessNotch shows the weather where you are in the notch. Your location is rounded to about 1 km before it is sent to the weather service.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>NotSoUselessNotch shows your upcoming events in the notch. Nothing is changed or shared.</string>
     <key>NSAppleEventsUsageDescription</key><string>NotSoUselessNotch reads what Spotify and Music are playing and controls playback from the notch and lock screen.</string>
 </dict>
 </plist>

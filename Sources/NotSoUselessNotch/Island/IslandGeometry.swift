@@ -25,7 +25,8 @@ struct NotchMetrics {
 
 enum IslandPhase: String {
     /// `drop`: a file is being dragged near the notch; the island becomes a drop zone.
-    case closed, peek, open, drop
+    /// `hud`: a brief pop-down (headphones connected) that goes away on its own.
+    case closed, peek, open, drop, hud
 }
 
 /// What the island has to show, which decides its size.
@@ -61,12 +62,10 @@ struct IslandGeometry {
             if busy { return CGSize(width: w + side * 2 + 70, height: h + 30) }
             return notch.hasNotch ? CGSize(width: w + 24, height: h + 4) : CGSize(width: 140, height: 32)
         case .open:
-            switch (c.hasTrack, c.hasTray) {
-            case (true, true): return CGSize(width: 480, height: h + 160 + Self.trayHeight)
-            case (true, false): return CGSize(width: 460, height: h + 160)
-            case (false, true): return CGSize(width: 480, height: h + Self.trayHeight + 22)
-            case (false, false): return CGSize(width: 420, height: h + 92)
-            }
+            // Same size on every page, so swiping between them doesn't make the island jump.
+            return CGSize(width: c.hasTray ? 480 : 460, height: h + 160 + (c.hasTray ? Self.trayHeight : 0))
+        case .hud:
+            return CGSize(width: w + side * 2 + 170, height: h + 32)
         case .drop:
             return CGSize(width: 480, height: h + 124)
         }
@@ -75,7 +74,7 @@ struct IslandGeometry {
     func bottomRadius(_ phase: IslandPhase) -> CGFloat {
         switch phase {
         case .closed: return notch.hasNotch ? 10 : 14
-        case .peek: return 16
+        case .peek, .hud: return 16
         case .open, .drop: return 32
         }
     }

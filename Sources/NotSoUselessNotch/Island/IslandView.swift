@@ -4,6 +4,10 @@ final class IslandState: ObservableObject {
     @Published var phase: IslandPhase = .closed
     /// A drag is over the drop zone right now.
     @Published var dropTargeted = false
+    /// The open island's page (back to the player each time it closes).
+    @Published var page: IslandPage = .player
+    /// What the `hud` phase is showing.
+    @Published var headphones: HeadphoneEvent?
 }
 
 /// The island, drawn at the top-center of a fixed transparent panel.
@@ -11,6 +15,9 @@ struct IslandView: View {
     @ObservedObject var store: NowPlayingStore
     @ObservedObject var tray: TrayStore
     @ObservedObject var state: IslandState
+    let weather: WeatherService
+    let calendar: CalendarService
+    let controls: SystemControls
     @ObservedObject private var settings = AppSettings.shared
     let geometry: IslandGeometry
     let onOpen: () -> Void
@@ -59,7 +66,7 @@ struct IslandView: View {
         .clipShape(shape)
         .overlay { if glass { LightRim(shape: shape, tint: tint, notchHeight: h).transition(.opacity) } }
         .contentShape(shape)
-        .onPress { if phase == .closed || phase == .peek { onOpen() } }
+        .onPress { if phase == .closed || phase == .peek || phase == .hud { onOpen() } }
         .shadow(color: .black.opacity(phase == .open || phase == .drop ? 0.4 : 0), radius: 18, y: 8)
         .padding(.top, geometry.topInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -81,19 +88,28 @@ struct IslandView: View {
             }
             .transition(.opacity)
         case .open:
-            if !content.hasTrack && !content.hasTray {
-                openIdle
-            } else {
-                VStack(spacing: 12) {
-                    Color.clear.frame(height: h - 4) // the notch strip
-                    if content.hasTrack { openPlayer }
-                    if content.hasTray {
-                        TrayRow(tray: tray)
-                            .padding(.top, content.hasTrack ? 2 : 0)
-                    }
+            VStack(spacing: 10) {
+                // The notch strip: page tabs to the left of the notch.
+                HStack {
+                    PageTabs(state: state)
+                    Spacer()
                 }
-                .padding(.horizontal, 22)
-                .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
+                .frame(height: h - 4)
+                pageContent
+                    .frame(height: 140, alignment: .top)
+                    .id(state.page)
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+                if content.hasTray {
+                    TrayRow(tray: tray)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 22)
+            .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
+        case .hud:
+            if let event = state.headphones {
+                HeadphoneHUD(event: event, side: geometry.side, notchHeight: h)
+                    .transition(.opacity)
             }
         case .closed, .peek:
             if content.hasTrack || content.hasTray {
@@ -159,6 +175,15 @@ struct IslandView: View {
 
     // MARK: Open
 
+    @ViewBuilder private var pageContent: some View {
+        switch state.page {
+        case .player: if content.hasTrack { openPlayer } else { openIdle }
+        case .weather: WeatherPage(weather: weather)
+        case .calendar: CalendarPage(calendar: calendar)
+        case .controls: ControlsPage(controls: controls).padding(.top, 14)
+        }
+    }
+
     private var openPlayer: some View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
@@ -176,10 +201,9 @@ struct IslandView: View {
         .foregroundStyle(.white)
     }
 
-    /// Nothing playing and nothing in the tray: one click to start music (Needle 1.2 behavior).
+    /// Nothing playing: one click to start music (Needle 1.2 behavior).
     private var openIdle: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: h)
             HStack(spacing: 14) {
                 Image(systemName: "music.note")
                     .font(.system(size: 22, weight: .semibold))
@@ -193,7 +217,6 @@ struct IslandView: View {
                 Spacer()
                 ControlButton(symbol: "play.fill", size: 24) { store.startPlayback() }
             }
-            .padding(.horizontal, 22)
             .frame(maxHeight: .infinity)
         }
         .foregroundStyle(.white)

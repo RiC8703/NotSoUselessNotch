@@ -259,6 +259,7 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 - ✅ M2b (file tray: drag a file near the notch to drop it, drag it back out; references or ⌘ copies, 24 h expiry)
 - ✅ M6 (all 5 lyric styles on the lock screen: Lines, Big Words, Lens, Stars, Terminal; switch with the pill or the menu bar, choice saved)
 - ✅ Island polish: Liquid Glass style with a rim lit in the cover's colours (or Black), and the island follows display changes and wake without a restart
+- ✅ Island extras: pages (Player · Weather · Calendar · Controls) by tab or two-finger swipe; Open-Meteo weather (now + 6 h); calendar with an 11-day browser; volume/brightness sliders and mute; AirPods pop-down with L/R/case battery
 - Builds are signed with the Apple Development identity so macOS keeps permissions across rebuilds.
 - Click order on the lock screen: card → cover → lyrics. Typing the password returns to the card; media keys and clicks don't.
 
