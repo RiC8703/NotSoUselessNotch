@@ -57,7 +57,9 @@ final class IslandController {
     private let store: NowPlayingStore
     private let tray: TrayStore
     private let state = IslandState()
-    private let geometry: IslandGeometry
+    private var geometry: IslandGeometry
+    private var hosting: IslandHostingView<IslandView>!
+    private var remeasureWork: DispatchWorkItem?
     private let panel: NSPanel
     private var timer: Timer?
     private var closeWork: DispatchWorkItem?
@@ -92,10 +94,8 @@ final class IslandController {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
 
-        let root = IslandView(store: store, tray: tray, state: state, geometry: geometry) { [weak self] in
-            self?.open()
-        }
-        let hosting = IslandHostingView(rootView: root)
+        let hosting = IslandHostingView(rootView: makeRoot())
+        self.hosting = hosting
         hosting.frame = NSRect(origin: .zero, size: geometry.panelSize)
         hosting.dropFrame = { [weak self] in
             guard let self, self.state.phase == .drop else { return nil }
@@ -115,11 +115,47 @@ final class IslandController {
         timer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
 
-        // Displays changing (lid, external monitor) would need a fresh geometry; for now, log it.
+        // Follow display changes: monitor plugged in or out, lid closed, resolution, wake.
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
-                                               object: nil, queue: .main) { _ in
-            Log.write("island: screen parameters changed (restart to re-measure)")
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.scheduleRemeasure()
         }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            self?.scheduleRemeasure()
+        }
+    }
+
+    private func makeRoot() -> IslandView {
+        IslandView(store: store, tray: tray, state: state, geometry: geometry) { [weak self] in
+            self?.open()
+        }
+    }
+
+    /// Displays send several change notifications in a burst; act once things settle.
+    private func scheduleRemeasure() {
+        remeasureWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.remeasure() }
+        remeasureWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Re-detects the notch (or picks a screen for the floating island) and moves the island there.
+    private func remeasure() {
+        let fresh = IslandGeometry(notch: NotchMetrics.detect())
+        let old = geometry.notch
+        guard fresh.panelFrame != geometry.panelFrame || fresh.notch.hasNotch != old.hasNotch
+                || fresh.notch.width != old.width || fresh.notch.height != old.height else { return }
+        geometry = fresh
+        closeWork?.cancel(); closeWork = nil
+        openWork?.cancel(); openWork = nil
+        state.phase = .closed
+        state.dropTargeted = false
+        hosting.rootView = makeRoot()
+        hosting.frame = NSRect(origin: .zero, size: geometry.panelSize)
+        panel.setFrame(geometry.panelFrame, display: true)
+        panel.orderFrontRegardless()
+        Log.write("island: re-measured → \(fresh.notch.hasNotch ? "notch" : "floating") \(Int(fresh.notch.width))×\(Int(fresh.notch.height)) on \(fresh.notch.screen.localizedName)")
     }
 
     private func open() {

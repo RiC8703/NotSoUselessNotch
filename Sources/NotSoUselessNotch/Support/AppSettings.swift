@@ -40,7 +40,13 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(lyricsStyle.rawValue, forKey: "lyricsStyle") }
     }
 
+    /// Open island in Liquid Glass (true) or solid black with the cover gradient (false).
+    @Published var islandGlass: Bool {
+        didSet { UserDefaults.standard.set(islandGlass, forKey: "islandGlass") }
+    }
+
     private init() {
         lyricsStyle = UserDefaults.standard.string(forKey: "lyricsStyle").flatMap(LyricsStyle.init) ?? .lines
+        islandGlass = UserDefaults.standard.object(forKey: "islandGlass") as? Bool ?? true
     }
 }

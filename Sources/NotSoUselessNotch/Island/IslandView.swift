@@ -11,6 +11,7 @@ struct IslandView: View {
     @ObservedObject var store: NowPlayingStore
     @ObservedObject var tray: TrayStore
     @ObservedObject var state: IslandState
+    @ObservedObject private var settings = AppSettings.shared
     let geometry: IslandGeometry
     let onOpen: () -> Void
 
@@ -30,21 +31,33 @@ struct IslandView: View {
                                bottomRadius: geometry.bottomRadius(phase),
                                floating: !geometry.notch.hasNotch)
 
+        // Glass only while open (closed, the island must stay black to vanish into the notch).
+        let glass = settings.islandGlass && (phase == .open || phase == .drop)
+        let tint = Color(nsColor: store.tint.blended(withFraction: 0.25, of: .white) ?? store.tint)
+
         ZStack(alignment: .top) {
-            shape.fill(.black)
-            if phase == .open && content.hasTrack {
-                CoverGlow(artwork: store.artwork, tint: Color(nsColor: store.tint),
-                          notchHeight: h, height: size.height)
-                    // Pinned to the island's size: a background must never change the layout.
+            if glass {
+                IslandGlass(shape: shape, tint: Color(nsColor: store.tint), notchHeight: h, height: size.height)
                     .frame(width: size.width, height: size.height)
-                    .clipped()
                     .transition(.opacity)
+            } else {
+                shape.fill(.black)
+                    .transition(.opacity)
+                if phase == .open && content.hasTrack {
+                    CoverGlow(artwork: store.artwork, tint: Color(nsColor: store.tint),
+                              notchHeight: h, height: size.height)
+                        // Pinned to the island's size: a background must never change the layout.
+                        .frame(width: size.width, height: size.height)
+                        .clipped()
+                        .transition(.opacity)
+                }
             }
             inner
                 .frame(width: size.width, height: size.height, alignment: .top)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
+        .overlay { if glass { LightRim(shape: shape, tint: tint, notchHeight: h).transition(.opacity) } }
         .contentShape(shape)
         .onPress { if phase == .closed || phase == .peek { onOpen() } }
         .shadow(color: .black.opacity(phase == .open || phase == .drop ? 0.4 : 0), radius: 18, y: 8)
@@ -52,6 +65,7 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(Self.spring, value: phase)
         .animation(Self.spring, value: content)
+        .animation(.easeInOut(duration: 0.3), value: settings.islandGlass)
         .environment(\.colorScheme, .dark)
     }
 
@@ -224,6 +238,84 @@ private struct CoverGlow: View {
         .animation(.easeInOut(duration: 0.6), value: artwork)
         .allowsHitTesting(false)
     }
+}
+
+/// Liquid Glass body for the open island (frosted material before macOS 26). A black band
+/// across the notch strip keeps the top joined to the hardware notch.
+private struct IslandGlass: View {
+    let shape: NotchShape
+    let tint: Color
+    let notchHeight: CGFloat
+    let height: CGFloat
+
+    var body: some View {
+        let notchStop = min(notchHeight / max(height, 1), 0.5)
+        ZStack(alignment: .top) {
+            if #available(macOS 26.0, *) {
+                Color.clear.glassEffect(.regular.tint(tint.opacity(0.22)), in: shape)
+            } else {
+                BehindWindowBlur().clipShape(shape)
+                tint.opacity(0.15).clipShape(shape)
+            }
+            // A little extra depth so white text reads on bright backgrounds.
+            shape.fill(.black.opacity(0.22))
+            // The notch strip: black at the top, melting into the glass.
+            LinearGradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black, location: notchStop * 0.9),
+                .init(color: .black.opacity(0), location: min(notchStop + 0.14, 1))
+            ], startPoint: .top, endPoint: .bottom)
+            .clipShape(shape)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The open glass island's edge catching the light in the cover's colours: a band of tones
+/// that slowly travels around the rim. Fades out across the notch strip.
+private struct LightRim: View {
+    let shape: NotchShape
+    let tint: Color
+    let notchHeight: CGFloat
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 12) / 12
+            shape
+                .stroke(
+                    AngularGradient(stops: [
+                        .init(color: tint.opacity(0.15), location: 0),
+                        .init(color: tint, location: 0.18),
+                        .init(color: .white.opacity(0.9), location: 0.26),
+                        .init(color: tint.opacity(0.6), location: 0.36),
+                        .init(color: tint.opacity(0.12), location: 0.55),
+                        .init(color: tint.opacity(0.7), location: 0.75),
+                        .init(color: tint.opacity(0.15), location: 1)
+                    ], center: .center, angle: .degrees(turn * 360)),
+                    lineWidth: 1.4
+                )
+                .mask(
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: notchHeight + 10)
+                        Color.black
+                    }
+                )
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Frosted behind-window blur (fallback before Liquid Glass).
+private struct BehindWindowBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 private struct TrayBadge: View {

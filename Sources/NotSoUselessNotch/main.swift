@@ -58,6 +58,18 @@ extension AppDelegate {
         styleItem.submenu = styles
         menu.addItem(styleItem)
 
+        let islandItem = NSMenuItem(title: "Island Style", action: nil, keyEquivalent: "")
+        let islandMenu = NSMenu()
+        for (title, tag) in [("Black", "island:black"), ("Liquid Glass", "island:glass")] {
+            let item = NSMenuItem(title: title, action: #selector(chooseIslandStyle(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = tag
+            islandMenu.addItem(item)
+        }
+        islandMenu.delegate = self
+        islandItem.submenu = islandMenu
+        menu.addItem(islandItem)
+
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit NotSoUselessNotch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -72,11 +84,16 @@ extension AppDelegate: NSMenuDelegate {
         AppSettings.shared.lyricsStyle = style
     }
 
-    /// Tick the current lyrics style each time the submenu opens.
+    @objc func chooseIslandStyle(_ sender: NSMenuItem) {
+        AppSettings.shared.islandGlass = (sender.representedObject as? String) == "island:glass"
+    }
+
+    /// Tick the current choices each time a submenu opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let current = "lyrics:" + AppSettings.shared.lyricsStyle.rawValue
+        let s = AppSettings.shared
+        let current: Set<String> = ["lyrics:" + s.lyricsStyle.rawValue, s.islandGlass ? "island:glass" : "island:black"]
         for item in menu.items {
-            item.state = (item.representedObject as? String) == current ? .on : .off
+            item.state = current.contains(item.representedObject as? String ?? "") ? .on : .off
         }
     }
 }
