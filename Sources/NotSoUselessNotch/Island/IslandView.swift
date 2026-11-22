@@ -239,7 +239,7 @@ private struct TrayBadge: View {
     }
 }
 
-/// Four bars bouncing to (pretend) music; flat when paused. Real audio levels come later.
+/// Four bars bouncing while music plays (a visual rhythm, not real audio levels); flat when paused.
 struct EqualizerBars: View {
     let isPlaying: Bool
     let tint: Color

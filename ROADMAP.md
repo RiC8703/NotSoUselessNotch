@@ -221,7 +221,9 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 
 ---
 
-## 8. Phase 7: Audio reactivity, Beat Glow and live wallpapers (weeks 8–10)
+## 8. Phase 7: Audio reactivity, Beat Glow and live wallpapers (dropped)
+
+> **Dropped (2026-11-22):** built with a Core Audio process tap, then removed by choice. Capturing system audio makes macOS show the recording indicator, which isn't acceptable here. The island's equalizer stays a visual-only bounce. Kept here for reference only.
 
 - [ ] **System audio tap**: Core Audio process taps (`AudioHardwareCreateProcessTap`, **macOS 14.2+**), with a "System Audio Recording" permission prompt. Feed an FFT (Accelerate/vDSP) → bass/mid/high energy + onset/beat detector → `AudioReactivity` stream. Don't store anything (Needle's privacy promise).
 - [ ] **Beat Glow Rim**: a Metal shader drawing an animated gradient line around the screen edge (follow the rounded display corners). A wave travels on each beat. Render on the desktop and in the lock window.
@@ -268,8 +270,8 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 | M4 | **Lock screen MVP** | Glass player under the clock, with working play/pause/skip while locked |
 | M5 | Lock lyrics | Big cover → full-screen Lines style on the lock screen |
 | M6 | All 5 styles | Lines, Big Words, Lens, Stars and Terminal on lock and desktop |
-| M7 | Beat Glow | Edge glow reacting to audio (desktop surfaces dropped) |
-| M8 | Live wallpapers | 3+ scenes, audio-reactive, usable as lyrics background |
+| M7 | ~~Beat Glow~~ | Dropped (needs system audio capture) |
+| M8 | ~~Live wallpapers~~ | Dropped (desktop and audio features are out of scope) |
 | M9 | Ship | Notarized DMG, settings, updates, onboarding |
 
 **Suggested first spike (1–2 days), before anything else:** prove the riskiest piece by getting a plain red SwiftUI window visible and clickable on the lock screen of your macOS version via the SkyLight space trick. If that works, everything else is ordinary app work.
