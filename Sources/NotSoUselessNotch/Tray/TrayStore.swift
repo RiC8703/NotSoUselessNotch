@@ -1,6 +1,7 @@
 import AppKit
 import QuickLookThumbnailing
 import UniformTypeIdentifiers
+import Combine
 
 struct TrayItem: Identifiable, Codable, Equatable {
     let id: UUID
@@ -17,7 +18,7 @@ struct TrayItem: Identifiable, Codable, Equatable {
 /// Dropped Finder files are kept by reference (bookmark); the original is never moved or
 /// deleted. Anything that isn't already a file (browser images, Mail attachments, links,
 /// text), or a file dropped with ⌘, becomes a file the tray owns under Caches/…/Tray.
-/// The list is saved to Application Support and items expire after a day.
+/// The list is saved to Application Support and items expire after the chosen time (a day by default).
 final class TrayStore: ObservableObject {
     @Published private(set) var items: [TrayItem] = []
     @Published private(set) var thumbnails: [UUID: NSImage] = [:]
@@ -25,7 +26,7 @@ final class TrayStore: ObservableObject {
     @Published var isDraggingOut = false
 
     static let maxItems = 50
-    static let lifetime: TimeInterval = 24 * 60 * 60
+    static var lifetime: TimeInterval { AppSettings.shared.trayLifetime.seconds }
 
     private let fm = FileManager.default
     private lazy var ownedRoot: URL = {
@@ -41,10 +42,15 @@ final class TrayStore: ObservableObject {
         return dir.appendingPathComponent("tray.json")
     }()
     private var expiryTimer: Timer?
+    private var lifetimeObserver: AnyCancellable?
 
     init() {
         load()
-        expiryTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in self?.expire() }
+        expiryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.expire() }
+        // A shorter lifetime chosen in Settings applies right away.
+        lifetimeObserver = AppSettings.shared.$trayLifetime.dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.expire() }
     }
 
     // MARK: Reading items

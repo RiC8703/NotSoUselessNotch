@@ -24,6 +24,8 @@ final class NowPlayingStore: ObservableObject {
     @Published private(set) var lyrics: LyricsState = .idle
     /// Index of the lyric line being sung (nil before the first line / without synced lyrics).
     @Published private(set) var activeLine: Int?
+    /// Reading every app through the system's Now Playing (false: Spotify and Music only).
+    @Published private(set) var readsAnyApp = false
 
     /// Last reported position and when we got it; the UI interpolates from here.
     private(set) var position: Double = 0
@@ -48,6 +50,7 @@ final class NowPlayingStore: ObservableObject {
         system.onState = { [weak self] state in self?.systemStateChanged(state) }
         system.onArtwork = { [weak self] image in self?.systemArtworkChanged(image) }
         system.onAvailabilityChange = { [weak self] available in
+            self?.readsAnyApp = available
             Log.write("now playing: \(available ? "system Now Playing (any app)" : "AppleScript (Spotify, Music)")")
             self?.refresh()
         }

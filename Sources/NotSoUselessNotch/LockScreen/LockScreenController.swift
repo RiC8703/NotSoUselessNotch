@@ -18,7 +18,11 @@ final class LockScreenController {
     private let store: NowPlayingStore
     private let ui = LockUIState()
     private let glass: GlassStyle
-    private let preview: Bool
+    /// `--preview`: always on the desktop, for design work.
+    private let designPreview: Bool
+    /// Settings is showing where the card will sit (on the desktop, while unlocked).
+    private var positionPreview = false
+    private var preview: Bool { designPreview || positionPreview }
     private var window: NSWindow?
     private var cardFrame: CGRect = .zero   // global AppKit coordinates
     private var isLocked = false
@@ -29,16 +33,31 @@ final class LockScreenController {
     private let effects = SystemEffectsMonitor()
     private var pointerMonitor: Any?
     private var awakeAssertion: IOPMAssertionID?
+    /// `--card-bottom=`: overrides the position chosen in Settings.
+    private let cardBottomOverride: CGFloat?
     /// Where the card's bottom edge sits, as a fraction of screen height from the bottom.
-    private let cardBottom: CGFloat
+    private var cardBottom: CGFloat { cardBottomOverride ?? CGFloat(AppSettings.shared.cardBottom) }
     private var cancellables: Set<AnyCancellable> = []
 
     /// - Parameter preview: show on the normal desktop (no lock, no SkyLight) for design work.
-    init(store: NowPlayingStore, glass: GlassStyle, preview: Bool, cardBottom: CGFloat) {
+    init(store: NowPlayingStore, glass: GlassStyle, preview: Bool, cardBottom: CGFloat?) {
         self.store = store
-        self.cardBottom = cardBottom
+        self.cardBottomOverride = cardBottom
         self.glass = glass
-        self.preview = preview
+        self.designPreview = preview
+
+        let settings = AppSettings.shared
+        settings.$lockScreenPlayer.dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.update() }
+            .store(in: &cancellables)
+        // Moving the card in Settings: redraw the preview where it now sits.
+        settings.$cardBottom.dropFirst().debounce(for: .milliseconds(40), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.window != nil, self.preview, !self.isLocked else { return }
+                self.hide()
+                self.show(fade: false)
+            }
+            .store(in: &cancellables)
 
         store.onPlayerNotification = { [weak self] in self?.effects.noteExternalChange("player") }
         typing.onCandidate = { [weak store] in store?.refresh() }
@@ -72,12 +91,26 @@ final class LockScreenController {
     }
 
     func setLocked(_ locked: Bool) {
+        // A desktop preview window can't go on the lock screen: replace it with the real one.
+        if locked, positionPreview {
+            positionPreview = false
+            if window != nil { hide() }
+        }
         isLocked = locked
         update()
     }
 
+    /// Shows the card on the desktop where it will sit on the lock screen (needs a song loaded).
+    func setPositionPreview(_ on: Bool) {
+        guard on != positionPreview, !isLocked else { return }
+        positionPreview = on
+        if window != nil { hide() }
+        update()
+    }
+
     private func update() {
-        let shouldShow = (isLocked || preview) && store.track != nil
+        let wanted = (isLocked && AppSettings.shared.lockScreenPlayer) || preview
+        let shouldShow = wanted && store.track != nil
         if shouldShow, window == nil {
             show()
         } else if !shouldShow, window != nil {
@@ -85,7 +118,7 @@ final class LockScreenController {
         }
     }
 
-    private func show() {
+    private func show(fade: Bool = true) {
         guard let screen = NSScreen.screens.first else { return }
         let screenFrame = screen.frame
         cardFrame = Self.cardFrame(on: screen, bottom: cardBottom)
@@ -118,7 +151,7 @@ final class LockScreenController {
         window.contentView = hosting
         window.setFrame(screenFrame, display: true)
 
-        window.alphaValue = 0
+        window.alphaValue = fade ? 0 : 1
         window.orderFrontRegardless()
         if !preview {
             let moved = SkyLight.shared.moveToLockSpace(windowNumber: window.windowNumber)

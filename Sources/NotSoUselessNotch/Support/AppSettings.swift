@@ -45,8 +45,51 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(islandGlass, forKey: "islandGlass") }
     }
 
+    /// Show the glass player on the lock screen.
+    @Published var lockScreenPlayer: Bool {
+        didSet { UserDefaults.standard.set(lockScreenPlayer, forKey: "lockScreenPlayer") }
+    }
+
+    /// The lock-screen card's bottom edge, as a fraction of the screen height from the bottom.
+    /// The default sits just above the password field.
+    @Published var cardBottom: Double {
+        didSet { UserDefaults.standard.set(cardBottom, forKey: "cardBottom") }
+    }
+    static let defaultCardBottom = 0.21
+
+    /// How long files stay in the tray.
+    @Published var trayLifetime: TrayLifetime {
+        didSet { UserDefaults.standard.set(trayLifetime.rawValue, forKey: "trayLifetimeHours") }
+    }
+
+    /// The welcome tour has been completed (or skipped).
+    @Published var hasOnboarded: Bool {
+        didSet { UserDefaults.standard.set(hasOnboarded, forKey: "hasOnboarded") }
+    }
+
     private init() {
-        lyricsStyle = UserDefaults.standard.string(forKey: "lyricsStyle").flatMap(LyricsStyle.init) ?? .lines
-        islandGlass = UserDefaults.standard.object(forKey: "islandGlass") as? Bool ?? true
+        let d = UserDefaults.standard
+        lyricsStyle = d.string(forKey: "lyricsStyle").flatMap(LyricsStyle.init) ?? .lines
+        islandGlass = d.object(forKey: "islandGlass") as? Bool ?? true
+        lockScreenPlayer = d.object(forKey: "lockScreenPlayer") as? Bool ?? true
+        cardBottom = d.object(forKey: "cardBottom") as? Double ?? Self.defaultCardBottom
+        trayLifetime = TrayLifetime(rawValue: d.integer(forKey: "trayLifetimeHours")) ?? .day
+        hasOnboarded = d.bool(forKey: "hasOnboarded")
+    }
+}
+
+enum TrayLifetime: Int, CaseIterable, Identifiable {
+    case hour = 1, sixHours = 6, day = 24, threeDays = 72, week = 168
+
+    var id: Int { rawValue }
+    var seconds: TimeInterval { TimeInterval(rawValue) * 3600 }
+    var title: String {
+        switch self {
+        case .hour: return "1 hour"
+        case .sixHours: return "6 hours"
+        case .day: return "1 day"
+        case .threeDays: return "3 days"
+        case .week: return "1 week"
+        }
     }
 }

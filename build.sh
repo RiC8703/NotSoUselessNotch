@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds NotSoUselessNotch.app next to this script.
-# Usage: ./build.sh [debug|release]
+# Usage: ./build.sh [debug|release] [install]     (./build.sh install = release + install)
+#   install: also copy the app to /Applications (where "Open at login" expects it) and relaunch it.
 #
 # Signing: uses an "Apple Development" certificate if one is in the keychain (override with
 # SIGN_IDENTITY=...). A real identity keeps the app's code identity stable across rebuilds,
@@ -9,6 +10,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 CONFIG="${1:-debug}"
+INSTALL="${2:-}"
+if [[ "$CONFIG" == "install" ]]; then CONFIG=release; INSTALL=install; fi   # ./build.sh install
 swift build -c "$CONFIG"
 
 APP="NotSoUselessNotch.app"
@@ -39,4 +42,13 @@ else
   codesign --force --sign - "$APP/Contents/Resources/MediaRemoteHelper.dylib"
   codesign --force --sign - --identifier dev.notsouseless.notch "$APP"
   echo "Built $APP ($CONFIG), ad-hoc signed: permissions will re-prompt after each rebuild"
+fi
+
+if [[ "$INSTALL" == "install" ]]; then
+  DEST="/Applications/$APP"
+  pkill -x NotSoUselessNotch 2>/dev/null && sleep 0.5 || true
+  rm -rf "$DEST"
+  ditto "$APP" "$DEST"
+  open "$DEST"
+  echo "Installed to $DEST and launched"
 fi

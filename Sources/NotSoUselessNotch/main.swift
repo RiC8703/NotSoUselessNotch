@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lockScreen: LockScreenController!
     private var island: IslandController!
     private var statusItem: NSStatusItem!
+    private let permissions = Permissions()
+    private var settingsWindow: SettingsWindowController!
+    private var onboarding: OnboardingController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -23,11 +26,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let screen = NSScreen.screens.first { WallpaperBackdrop.preload(for: screen) }
         let cardBottom = args.first(where: { $0.hasPrefix("--card-bottom=") })
-            .flatMap { Double($0.dropFirst("--card-bottom=".count)) } ?? 0.21
-        lockScreen = LockScreenController(store: store, glass: glass, preview: preview, cardBottom: CGFloat(cardBottom))
+            .flatMap { Double($0.dropFirst("--card-bottom=".count)) }.map { CGFloat($0) }
+        lockScreen = LockScreenController(store: store, glass: glass, preview: preview, cardBottom: cardBottom)
         island = IslandController(store: store, tray: tray)
         setUpStatusItem()
         store.start()
+
+        settingsWindow = SettingsWindowController { [unowned self] in
+            SettingsView(store: store, permissions: permissions,
+                         setPositionPreview: { [weak self] on in self?.lockScreen.setPositionPreview(on) },
+                         showWelcome: { [weak self] in self?.showWelcome() })
+        }
+        settingsWindow.onClose = { [weak self] in self?.lockScreen.setPositionPreview(false) }
+        onboarding = OnboardingController(store: store, permissions: permissions)
+        onboarding.onActiveChange = { [weak self] active in self?.island.isSuspended = active }
+        if !AppSettings.shared.hasOnboarded {
+            // Give the island and the Now Playing helper a moment to settle first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.showWelcome() }
+        }
 
         lockMonitor.onChange = { [weak self] locked in self?.lockScreen.setLocked(locked) }
         lockMonitor.start()
@@ -72,12 +88,27 @@ extension AppDelegate {
 
 
         menu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        let welcomeItem = NSMenuItem(title: "Welcome Tour", action: #selector(openWelcome), keyEquivalent: "")
+        welcomeItem.target = self
+        menu.addItem(welcomeItem)
+
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit NotSoUselessNotch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
     }
 }
 
 extension AppDelegate: NSMenuDelegate {
+    @objc func openSettings() { settingsWindow.show() }
+    @objc func openWelcome() { showWelcome() }
+
+    func showWelcome() {
+        onboarding.show()
+    }
+
     @objc func chooseLyricsStyle(_ sender: NSMenuItem) {
         guard let tag = sender.representedObject as? String,
               let style = LyricsStyle(rawValue: String(tag.dropFirst("lyrics:".count))) else { return }

@@ -261,6 +261,7 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 - ✅ Island polish: Liquid Glass style with a rim lit in the cover's colours (or Black), and the island follows display changes and wake without a restart
 - ✅ Island extras: pages (Player · Weather · Calendar · Controls) by tab or two-finger swipe; Open-Meteo weather (now + 6 h); calendar with an 11-day browser; volume/brightness sliders and mute; AirPods pop-down with L/R/case battery
 - ✅ Any player: system Now Playing (Spotify, Music, browsers incl. YouTube Music, Amazon Music, …) via a small MediaRemote helper loaded into Apple-signed `/usr/bin/perl` (Helper/MediaRemoteHelper.m); falls back to AppleScript for Spotify/Music if the helper is unavailable
+- ✅ Settings window (General · Island · Lock Screen · About), welcome tour that grows out of the notch, open at login (SMAppService), card-position preview, tray lifetime; `./build.sh install` puts the app in /Applications
 - Builds are signed with the Apple Development identity so macOS keeps permissions across rebuilds.
 - Click order on the lock screen: card → cover → lyrics. Typing the password returns to the card; media keys and clicks don't.
 

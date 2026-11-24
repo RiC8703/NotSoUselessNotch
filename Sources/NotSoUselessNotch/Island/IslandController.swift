@@ -265,7 +265,19 @@ final class IslandController {
 
     private var tickCount = 0
 
+    /// Paused (stays a plain closed notch) while something else, like the welcome tour, is there.
+    var isSuspended = false {
+        didSet {
+            guard isSuspended != oldValue else { return }
+            openWork?.cancel(); openWork = nil
+            closeWork?.cancel(); closeWork = nil
+            if isSuspended { setPhase(.closed) }
+            panel.ignoresMouseEvents = true
+        }
+    }
+
     private func tick() {
+        if isSuspended { return }
         // The space notification can arrive before the switch finishes; re-check twice a second.
         tickCount += 1
         if tickCount % 15 == 0 { updateFullScreen() }
