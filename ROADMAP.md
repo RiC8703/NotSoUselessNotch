@@ -260,6 +260,7 @@ Each style is a SwiftUI view driven by `TimelineView(.animation)` that reads `Wo
 - ✅ M6 (all 5 lyric styles on the lock screen: Lines, Big Words, Lens, Stars, Terminal; switch with the pill or the menu bar, choice saved)
 - ✅ Island polish: Liquid Glass style with a rim lit in the cover's colours (or Black), and the island follows display changes and wake without a restart
 - ✅ Island extras: pages (Player · Weather · Calendar · Controls) by tab or two-finger swipe; Open-Meteo weather (now + 6 h); calendar with an 11-day browser; volume/brightness sliders and mute; AirPods pop-down with L/R/case battery
+- ✅ Any player: system Now Playing (Spotify, Music, browsers incl. YouTube Music, Amazon Music, …) via a small MediaRemote helper loaded into Apple-signed `/usr/bin/perl` (Helper/MediaRemoteHelper.m); falls back to AppleScript for Spotify/Music if the helper is unavailable
 - Builds are signed with the Apple Development identity so macOS keeps permissions across rebuilds.
 - Click order on the lock screen: card → cover → lyrics. Typing the password returns to the card; media keys and clicks don't.
 

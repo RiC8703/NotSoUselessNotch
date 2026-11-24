@@ -5,11 +5,25 @@ enum PlayerApp: String {
     case music
 
     var appName: String { self == .spotify ? "Spotify" : "Music" }
+    var bundleID: String { self == .spotify ? "com.spotify.client" : "com.apple.Music" }
+
+    init?(bundleID: String?) {
+        switch bundleID {
+        case "com.spotify.client": self = .spotify
+        case "com.apple.Music": self = .music
+        default: return nil
+        }
+    }
 }
 
 /// One snapshot of what a player reports.
 struct PlayerSnapshot: Equatable {
-    var app: PlayerApp
+    /// Spotify or Music (they can also be driven by AppleScript); nil for any other app.
+    var app: PlayerApp?
+    /// The app playing, e.g. com.google.Chrome for YouTube Music in Chrome.
+    var bundleID: String?
+    /// Came from the system's Now Playing (commands go back through it too).
+    var viaSystem: Bool
     var isPlaying: Bool
     var trackID: String
     var title: String
@@ -17,7 +31,7 @@ struct PlayerSnapshot: Equatable {
     var album: String
     var duration: Double      // seconds
     var position: Double      // seconds
-    var artworkURL: URL?      // Spotify only
+    var artworkURL: URL?      // Spotify over AppleScript only
     /// When `position` was true: the midpoint of the AppleScript round trip.
     var sampledAt: Date
 }
@@ -97,15 +111,34 @@ final class PlayerBridge {
     func musicArtwork(_ completion: @escaping (NSImage?) -> Void) {
         queue.async {
             let source = """
-            tell application "Music"
-                try
-                    return raw data of artwork 1 of current track
-                end try
-            end tell
+            if application "Music" is running then
+                tell application "Music"
+                    try
+                        return raw data of artwork 1 of current track
+                    end try
+                end tell
+            end if
             """
             let descriptor = self.run(source)
             let image = descriptor.flatMap { NSImage(data: $0.data) }
             DispatchQueue.main.async { completion(image) }
+        }
+    }
+
+    /// Spotify only: the cover's URL.
+    func spotifyArtworkURL(_ completion: @escaping (URL?) -> Void) {
+        queue.async {
+            let source = """
+            if application "Spotify" is running then
+                tell application "Spotify"
+                    try
+                        return artwork url of current track
+                    end try
+                end tell
+            end if
+            """
+            let url = self.run(source)?.stringValue.flatMap(URL.init(string:))
+            DispatchQueue.main.async { completion(url) }
         }
     }
 
@@ -124,6 +157,8 @@ final class PlayerBridge {
         }
         return PlayerSnapshot(
             app: app,
+            bundleID: app.bundleID,
+            viaSystem: false,
             isPlaying: parts[0] == "playing",
             trackID: parts[1],
             title: parts[2],

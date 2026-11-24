@@ -3,7 +3,11 @@ import CoreImage
 import Combine
 
 struct Track: Equatable {
-    var app: PlayerApp
+    /// Spotify or Music; nil for any other app.
+    var app: PlayerApp?
+    var bundleID: String?
+    /// Controlled through the system's Now Playing rather than AppleScript.
+    var viaSystem: Bool
     var id: String
     var title: String
     var artist: String
@@ -25,17 +29,30 @@ final class NowPlayingStore: ObservableObject {
     private(set) var position: Double = 0
     private(set) var positionDate = Date()
 
-    /// Called when Spotify/Music broadcasts a change, or a poll finds the track / play state
+    /// Called when the player broadcasts a change, or a poll finds the track / play state
     /// changed. Media keys (play/pause/next/previous) show up here.
     var onPlayerNotification: (() -> Void)?
 
+    /// Any app, through the system's Now Playing (preferred).
+    private let system = MediaRemoteSource()
+    /// Spotify and Music over AppleScript: the fallback when the system source isn't available.
     private let bridge = PlayerBridge()
+    /// Latest cover from the system source (it only sends one when the cover changes).
+    private var systemArtwork: NSImage?
     private var timer: Timer?
     private var artworkTrackID: String?
     private var lyricsTrackID: String?
     private var playheadTimer: Timer?
 
     func start() {
+        system.onState = { [weak self] state in self?.systemStateChanged(state) }
+        system.onArtwork = { [weak self] image in self?.systemArtworkChanged(image) }
+        system.onAvailabilityChange = { [weak self] available in
+            Log.write("now playing: \(available ? "system Now Playing (any app)" : "AppleScript (Spotify, Music)")")
+            self?.refresh()
+        }
+        system.start()
+
         let center = DistributedNotificationCenter.default()
         for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
             center.addObserver(forName: .init(name), object: nil, queue: .main) { [weak self] _ in
@@ -62,7 +79,7 @@ final class NowPlayingStore: ObservableObject {
     }
 
     func send(_ command: PlayerCommand) {
-        guard let app = track?.app else { return }
+        guard let track else { return }
         switch command {
         case .playPause:
             // Optimistic UI: flip immediately, the next poll confirms.
@@ -76,20 +93,60 @@ final class NowPlayingStore: ObservableObject {
         default:
             break
         }
-        bridge.send(command, to: app)
+        if track.viaSystem, system.isAvailable {
+            system.send(command)
+        } else if let app = track.app {
+            bridge.send(command, to: app)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.refresh() }
     }
 
-    /// Nothing loaded: start music in Spotify if it's installed, else Music.
+    /// Nothing loaded: resume whatever played last; without the system source, start
+    /// Spotify if it's installed, else Music.
     func startPlayback() {
+        if system.isAvailable {
+            system.send(.play)
+            return
+        }
         let hasSpotify = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil
         bridge.send(.play, to: hasSpotify ? .spotify : .music)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.refresh() }
     }
 
     func refresh() {
-        bridge.fetch { [weak self] snapshot in
-            self?.apply(snapshot)
+        if system.isAvailable {
+            system.poll()
+        } else if !system.isStarting {
+            bridge.fetch { [weak self] snapshot in self?.apply(snapshot) }
+        }
+    }
+
+    private func systemStateChanged(_ state: MediaRemoteState?) {
+        guard let state else {
+            // Nothing in the system's Now Playing. If Spotify or Music is open, ask them
+            // directly in case the system source has stopped seeing them.
+            let running = NSWorkspace.shared.runningApplications.contains {
+                $0.bundleIdentifier == PlayerApp.spotify.bundleID || $0.bundleIdentifier == PlayerApp.music.bundleID
+            }
+            if running {
+                bridge.fetch { [weak self] snapshot in self?.apply(snapshot) }
+            } else {
+                apply(nil)
+            }
+            return
+        }
+        let id = [state.bundleID ?? "", state.title, state.artist, state.album].joined(separator: "|")
+        apply(PlayerSnapshot(app: PlayerApp(bundleID: state.bundleID), bundleID: state.bundleID, viaSystem: true,
+                             isPlaying: state.isPlaying, trackID: id, title: state.title, artist: state.artist,
+                             album: state.album, duration: state.duration, position: state.position,
+                             artworkURL: nil, sampledAt: state.sampledAt))
+    }
+
+    private func systemArtworkChanged(_ image: NSImage?) {
+        systemArtwork = image
+        // Arrives just before the state it belongs to; show it if it's for a system track.
+        if image != nil, track?.viaSystem ?? true {
+            setArtwork(image)
         }
     }
 
@@ -99,6 +156,7 @@ final class NowPlayingStore: ObservableObject {
             track = nil
             isPlaying = false
             artwork = nil
+            systemArtwork = nil
             artworkTrackID = nil
             lyrics = .idle
             lyricsTrackID = nil
@@ -111,10 +169,10 @@ final class NowPlayingStore: ObservableObject {
             onPlayerNotification?()
         }
 
-        let newTrack = Track(app: s.app, id: s.trackID, title: s.title, artist: s.artist,
+        let newTrack = Track(app: s.app, bundleID: s.bundleID, viaSystem: s.viaSystem, id: s.trackID, title: s.title, artist: s.artist,
                              album: s.album, duration: s.duration)
         if newTrack != track {
-            if newTrack.id != track?.id { Log.write("track: \(s.title) — \(s.artist) [\(s.app.rawValue)]") }
+            if newTrack.id != track?.id { Log.write("track: \(s.title) — \(s.artist) [\(s.bundleID ?? "?")\(s.viaSystem ? "" : " via AppleScript")]") }
             track = newTrack
         }
 
@@ -161,22 +219,36 @@ final class NowPlayingStore: ObservableObject {
         if index != activeLine { activeLine = index }
     }
 
+    private func setArtwork(_ image: NSImage?) {
+        artwork = image
+        tint = image.flatMap(Self.averageColor) ?? .gray
+    }
+
     private func loadArtwork(for s: PlayerSnapshot) {
         let trackID = s.trackID
         let deliver: (NSImage?) -> Void = { [weak self] image in
             guard let self, self.artworkTrackID == trackID else { return }
-            self.artwork = image
-            self.tint = image.flatMap(Self.averageColor) ?? .gray
+            self.setArtwork(image)
         }
-        switch s.app {
-        case .spotify:
-            guard let url = s.artworkURL else { deliver(nil); return }
+        let download: (URL?) -> Void = { url in
+            guard let url else { deliver(nil); return }
             URLSession.shared.dataTask(with: url) { data, _, _ in
                 let image = data.flatMap(NSImage.init(data:))
                 DispatchQueue.main.async { deliver(image) }
             }.resume()
+        }
+        if s.viaSystem, let systemArtwork {
+            deliver(systemArtwork)
+            return
+        }
+        // No cover from the system (Spotify often leaves it out): ask the app itself.
+        switch s.app {
+        case .spotify:
+            if let url = s.artworkURL { download(url) } else { bridge.spotifyArtworkURL(download) }
         case .music:
             bridge.musicArtwork(deliver)
+        case nil:
+            deliver(nil)
         }
     }
 
