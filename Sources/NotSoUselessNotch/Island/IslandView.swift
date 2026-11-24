@@ -8,6 +8,8 @@ final class IslandState: ObservableObject {
     @Published var page: IslandPage = .player
     /// What the `hud` phase is showing.
     @Published var headphones: HeadphoneEvent?
+    /// A full-screen app is up on the notch's display.
+    @Published var fullScreen = false
 }
 
 /// The island, drawn at the top-center of a fixed transparent panel.
@@ -27,7 +29,8 @@ struct IslandView: View {
 
     /// While a file is being dragged out of the tray, the island shows only the tray.
     private var content: IslandContent {
-        IslandContent(hasTrack: store.track != nil && !tray.isDraggingOut, trayCount: tray.items.count)
+        IslandContent(hasTrack: store.track != nil && !tray.isDraggingOut, trayCount: tray.items.count,
+                      fullScreen: state.fullScreen)
     }
     private var phase: IslandPhase { state.phase }
     private var h: CGFloat { geometry.notch.height }
@@ -112,7 +115,7 @@ struct IslandView: View {
                     .transition(.opacity)
             }
         case .closed, .peek:
-            if content.hasTrack || content.hasTray {
+            if (content.hasTrack || content.hasTray) && !(phase == .closed && content.fullScreen) {
                 VStack(spacing: 0) {
                     closedRow
                     if phase == .peek {

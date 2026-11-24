@@ -1,4 +1,6 @@
 import Foundation
+import CoreGraphics
+import ColorSync
 
 /// Minimal bridge to the private SkyLight framework.
 ///
@@ -96,5 +98,28 @@ final class SkyLight {
         else { return [] }
         let array = result.takeRetainedValue() as? [NSNumber] ?? []
         return array.map { $0.uint64Value }
+    }
+
+    private typealias CopyManagedDisplaySpacesFn = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    private lazy var copyManagedDisplaySpaces: CopyManagedDisplaySpacesFn? = {
+        let path = "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+        guard let handle = dlopen(path, RTLD_NOW), let ptr = dlsym(handle, "SLSCopyManagedDisplaySpaces") else { return nil }
+        return unsafeBitCast(ptr, to: CopyManagedDisplaySpacesFn.self)
+    }()
+
+    /// Whether the display is showing a full-screen app's space right now (space type 4).
+    /// With "Displays have separate Spaces" off, every display shares the "Main" entry.
+    func isFullScreenSpace(onDisplay displayID: CGDirectDisplayID) -> Bool {
+        guard let mainConnectionID, let copyManagedDisplaySpaces,
+              let result = copyManagedDisplaySpaces(mainConnectionID()) else { return false }
+        let displays = result.takeRetainedValue() as? [[String: Any]] ?? []
+        let uuid = CGDisplayCreateUUIDFromDisplayID(displayID).map {
+            CFUUIDCreateString(nil, $0.takeRetainedValue()) as String
+        }
+        let entry = displays.first { ($0["Display Identifier"] as? String) == uuid }
+            ?? displays.first { ($0["Display Identifier"] as? String) == "Main" }
+            ?? (displays.count == 1 ? displays.first : nil)
+        let current = entry?["Current Space"] as? [String: Any]
+        return (current?["type"] as? Int) == 4
     }
 }

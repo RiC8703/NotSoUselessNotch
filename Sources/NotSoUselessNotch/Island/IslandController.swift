@@ -101,7 +101,8 @@ final class IslandController {
 
     /// While a file is being dragged out of the tray, the island shows only the tray.
     private var content: IslandContent {
-        IslandContent(hasTrack: store.track != nil && !tray.isDraggingOut, trayCount: tray.items.count)
+        IslandContent(hasTrack: store.track != nil && !tray.isDraggingOut, trayCount: tray.items.count,
+                      fullScreen: state.fullScreen)
     }
 
     init(store: NowPlayingStore, tray: TrayStore) {
@@ -153,6 +154,12 @@ final class IslandController {
                                                object: nil, queue: .main) { [weak self] _ in
             self?.scheduleRemeasure()
         }
+        // Full-screen apps: shrink back to the plain notch while one is showing.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            self?.updateFullScreen()
+        }
+        updateFullScreen()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
             self?.scheduleRemeasure()
@@ -189,7 +196,16 @@ final class IslandController {
         hosting.frame = NSRect(origin: .zero, size: geometry.panelSize)
         panel.setFrame(geometry.panelFrame, display: true)
         panel.orderFrontRegardless()
+        updateFullScreen()
         Log.write("island: re-measured → \(fresh.notch.hasNotch ? "notch" : "floating") \(Int(fresh.notch.width))×\(Int(fresh.notch.height)) on \(fresh.notch.screen.localizedName)")
+    }
+
+    private func updateFullScreen() {
+        let id = geometry.notch.screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        let full = id.map { SkyLight.shared.isFullScreenSpace(onDisplay: $0) } ?? false
+        guard full != state.fullScreen else { return }
+        Log.write("island: full screen \(full ? "on" : "off")")
+        withAnimation(IslandView.spring) { state.fullScreen = full }
     }
 
     private func open() {
@@ -247,7 +263,12 @@ final class IslandController {
 
     // MARK: Loop
 
+    private var tickCount = 0
+
     private func tick() {
+        // The space notification can arrive before the switch finishes; re-check twice a second.
+        tickCount += 1
+        if tickCount % 15 == 0 { updateFullScreen() }
         let mouse = NSEvent.mouseLocation
         updateDragState()
 

@@ -33,6 +33,8 @@ enum IslandPhase: String {
 struct IslandContent: Equatable {
     var hasTrack: Bool
     var trayCount: Int
+    /// A full-screen app is showing on the notch's display: closed, the island is just the notch.
+    var fullScreen = false
     var hasTray: Bool { trayCount > 0 }
 }
 
@@ -56,7 +58,7 @@ struct IslandGeometry {
         let busy = c.hasTrack || c.hasTray
         switch phase {
         case .closed:
-            if busy { return CGSize(width: w + side * 2, height: h) }
+            if busy && !c.fullScreen { return CGSize(width: w + side * 2, height: h) }
             return notch.hasNotch ? CGSize(width: w, height: h) : CGSize(width: 120, height: 28)
         case .peek:
             if busy { return CGSize(width: w + side * 2 + 70, height: h + 30) }
