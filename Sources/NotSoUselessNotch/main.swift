@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.write("---- NotSoUselessNotch started (macOS \(ProcessInfo.processInfo.operatingSystemVersionString)) ----")
         Log.write("SkyLight available: \(SkyLight.shared.isAvailable) missing: \(SkyLight.shared.missingSymbols)")
 
-        if let screen = NSScreen.screens.first { WallpaperBackdrop.preload(for: screen) }
+        for screen in NSScreen.screens { WallpaperBackdrop.preload(for: screen) }
         let cardBottom = args.first(where: { $0.hasPrefix("--card-bottom=") })
             .flatMap { Double($0.dropFirst("--card-bottom=".count)) }.map { CGFloat($0) }
         lockScreen = LockScreenController(store: store, glass: glass, preview: preview, cardBottom: cardBottom)

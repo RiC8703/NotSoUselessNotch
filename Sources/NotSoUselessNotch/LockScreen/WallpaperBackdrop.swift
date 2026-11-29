@@ -8,7 +8,8 @@ import CoreImage
 /// way macOS does, cut out the piece under the card and blur it ourselves.
 enum WallpaperBackdrop {
     private static let context = CIContext()
-    private static var cache: (url: URL, image: CIImage)?
+    /// Decoded wallpapers by file (each display can have its own).
+    private static var cache: [URL: CIImage] = [:]
 
     /// Loads (and caches) the wallpaper for a screen. Call this at launch: if the file is in a
     /// protected folder, the permission prompt must appear while the user can still answer it.
@@ -18,7 +19,7 @@ enum WallpaperBackdrop {
             Log.write("backdrop: no desktop image URL")
             return nil
         }
-        if let cache, cache.url == url { return cache.image }
+        if let cached = cache[url] { return cached }
         let data: Data
         do {
             data = try Data(contentsOf: url)
@@ -36,7 +37,7 @@ enum WallpaperBackdrop {
             return nil
         }
         let baked = CIImage(cgImage: rendered)
-        cache = (url, baked)
+        cache[url] = baked
         Log.write("backdrop: loaded \(url.lastPathComponent) \(Int(image.extent.width))×\(Int(image.extent.height))")
         return baked
     }

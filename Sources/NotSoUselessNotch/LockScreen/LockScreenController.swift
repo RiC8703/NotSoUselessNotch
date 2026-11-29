@@ -10,7 +10,7 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 
 /// Shows the glass player above the lock screen while music is loaded.
 ///
-/// The window covers the whole screen but is transparent. A 40 ms loop makes it
+/// Each display gets a window that covers it but is transparent. A 40 ms loop makes it
 /// accept the mouse only where we actually draw (the card, or everything in
 /// big-cover mode), so the rest of the lock screen behaves as normal. Typing
 /// collapses big-cover mode, so the password field is never hidden.
@@ -23,8 +23,14 @@ final class LockScreenController {
     /// Settings is showing where the card will sit (on the desktop, while unlocked).
     private var positionPreview = false
     private var preview: Bool { designPreview || positionPreview }
-    private var window: NSWindow?
-    private var cardFrame: CGRect = .zero   // global AppKit coordinates
+    /// One full-screen window per display, each with its own centred card.
+    private struct Surface {
+        let window: NSWindow
+        let cardFrame: CGRect   // global AppKit coordinates
+    }
+    private var surfaces: [Surface] = []
+    private var isShown: Bool { !surfaces.isEmpty }
+    private var relayoutWork: DispatchWorkItem?
     private var isLocked = false
     private var inputTimer: Timer?
     private var bigCoverOpenedAt = Date.distantPast
@@ -46,6 +52,13 @@ final class LockScreenController {
         self.glass = glass
         self.designPreview = preview
 
+        // Displays come and go (or the built-in one sleeps) while locked: lay out again, or
+        // macOS drops our windows onto whatever screen is left at the wrong place.
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.scheduleRelayout()
+        }
+
         let settings = AppSettings.shared
         settings.$lockScreenPlayer.dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.update() }
@@ -53,9 +66,8 @@ final class LockScreenController {
         // Moving the card in Settings: redraw the preview where it now sits.
         settings.$cardBottom.dropFirst().debounce(for: .milliseconds(40), scheduler: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self, self.window != nil, self.preview, !self.isLocked else { return }
-                self.hide()
-                self.show(fade: false)
+                guard let self, self.isShown, self.preview, !self.isLocked else { return }
+                self.relayout()
             }
             .store(in: &cancellables)
 
@@ -94,7 +106,7 @@ final class LockScreenController {
         // A desktop preview window can't go on the lock screen: replace it with the real one.
         if locked, positionPreview {
             positionPreview = false
-            if window != nil { hide() }
+            if isShown { hide() }
         }
         isLocked = locked
         update()
@@ -104,26 +116,39 @@ final class LockScreenController {
     func setPositionPreview(_ on: Bool) {
         guard on != positionPreview, !isLocked else { return }
         positionPreview = on
-        if window != nil { hide() }
+        if isShown { hide() }
         update()
     }
 
     private func update() {
         let wanted = (isLocked && AppSettings.shared.lockScreenPlayer) || preview
         let shouldShow = wanted && store.track != nil
-        if shouldShow, window == nil {
+        if shouldShow, !isShown {
             show()
-        } else if !shouldShow, window != nil {
+        } else if !shouldShow, isShown {
             hide()
         }
     }
 
-    private func show(fade: Bool = true) {
-        guard let screen = NSScreen.screens.first else { return }
-        let screenFrame = screen.frame
-        cardFrame = Self.cardFrame(on: screen, bottom: cardBottom)
-        ui.mode = .card
+    private func show(fade: Bool = true, resetMode: Bool = true) {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        if resetMode { ui.mode = .card }
+        surfaces = screens.map { makeSurface(on: $0, fade: fade) }
+        if fade {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.35
+                for surface in surfaces { surface.window.animator().alphaValue = 1 }
+            }
+        }
+        startInputLoop()
+        let where_ = screens.map { "\($0.localizedName) \(Int($0.frame.width))×\(Int($0.frame.height))" }
+        Log.write("lock player shown on \(where_.joined(separator: ", ")) (glass \(glass.rawValue), preview \(preview))")
+    }
 
+    private func makeSurface(on screen: NSScreen, fade: Bool) -> Surface {
+        let screenFrame = screen.frame
+        let cardFrame = Self.cardFrame(on: screen, bottom: cardBottom)
         let backdrop = glass == .wallpaper ? WallpaperBackdrop.make(for: screen, cardFrame: cardFrame) : nil
 
         // Card rect in the view's top-left-origin coordinates.
@@ -131,7 +156,8 @@ final class LockScreenController {
                                 y: screenFrame.maxY - cardFrame.maxY,
                                 width: cardFrame.width, height: cardFrame.height)
 
-        let window = NSWindow(contentRect: screenFrame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: screenFrame, styleMask: [.borderless], backing: .buffered,
+                              defer: false, screen: screen)
         window.isReleasedWhenClosed = false
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -155,28 +181,40 @@ final class LockScreenController {
         window.orderFrontRegardless()
         if !preview {
             let moved = SkyLight.shared.moveToLockSpace(windowNumber: window.windowNumber)
-            Log.write("lock player: moved to lock space = \(moved)")
+            if !moved { Log.write("lock player: window \(window.windowNumber) not moved to lock space") }
             window.orderFrontRegardless()
         }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.35
-            window.animator().alphaValue = 1
-        }
-        self.window = window
-        startInputLoop()
-        Log.write("lock player shown (window \(window.windowNumber), glass \(glass.rawValue), preview \(preview))")
+        return Surface(window: window, cardFrame: cardFrame)
     }
 
-    private func hide() {
+    private func hide(resetMode: Bool = true) {
         inputTimer?.invalidate()
         inputTimer = nil
         if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
         pointerMonitor = nil
-        ui.mode = .card
-        window?.orderOut(nil)
-        window?.close()
-        window = nil
-        Log.write("lock player hidden")
+        if resetMode { ui.mode = .card }
+        for surface in surfaces {
+            surface.window.orderOut(nil)
+            surface.window.close()
+        }
+        surfaces = []
+        if resetMode { Log.write("lock player hidden") }
+    }
+
+    /// Rebuild the windows for the current displays, keeping card / big cover / lyrics as is.
+    private func relayout() {
+        guard isShown else { return }
+        hide(resetMode: false)
+        show(fade: false, resetMode: false)
+    }
+
+    /// Display changes arrive in bursts; lay out once they settle.
+    private func scheduleRelayout() {
+        relayoutWork?.cancel()
+        guard isShown else { return }
+        let work = DispatchWorkItem { [weak self] in self?.relayout() }
+        relayoutWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     // MARK: Input
@@ -198,7 +236,7 @@ final class LockScreenController {
             }
         }
         inputTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
-            guard let self, let window = self.window else { return }
+            guard let self, !self.surfaces.isEmpty else { return }
 
             // Pointer activity: cursor movement or a held button (clicks too quick for this
             // poll are caught by the event monitor above).
@@ -221,9 +259,11 @@ final class LockScreenController {
             }
 
             // Take the mouse only over what we draw.
-            let interactive = self.ui.isExpanded ? window.frame : self.cardFrame
-            let ignore = !interactive.contains(mouse)
-            if window.ignoresMouseEvents != ignore { window.ignoresMouseEvents = ignore }
+            for surface in self.surfaces {
+                let interactive = self.ui.isExpanded ? surface.window.frame : surface.cardFrame
+                let ignore = !interactive.contains(mouse)
+                if surface.window.ignoresMouseEvents != ignore { surface.window.ignoresMouseEvents = ignore }
+            }
         }
         RunLoop.main.add(inputTimer!, forMode: .common)
     }
