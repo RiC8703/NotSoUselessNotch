@@ -27,6 +27,8 @@ final class LockScreenController {
     private struct Surface {
         let window: NSWindow
         let cardFrame: CGRect   // global AppKit coordinates
+        let displayID: CGDirectDisplayID
+        let screenFrame: CGRect
     }
     private var surfaces: [Surface] = []
     private var isShown: Bool { !surfaces.isEmpty }
@@ -67,7 +69,7 @@ final class LockScreenController {
         settings.$cardBottom.dropFirst().debounce(for: .milliseconds(40), scheduler: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self, self.isShown, self.preview, !self.isLocked else { return }
-                self.relayout()
+                self.relayout(rebuildAll: true)
             }
             .store(in: &cancellables)
 
@@ -184,7 +186,8 @@ final class LockScreenController {
             if !moved { Log.write("lock player: window \(window.windowNumber) not moved to lock space") }
             window.orderFrontRegardless()
         }
-        return Surface(window: window, cardFrame: cardFrame)
+        return Surface(window: window, cardFrame: cardFrame, displayID: Self.displayID(screen),
+                       screenFrame: screenFrame)
     }
 
     private func hide(resetMode: Bool = true) {
@@ -201,20 +204,48 @@ final class LockScreenController {
         if resetMode { Log.write("lock player hidden") }
     }
 
-    /// Rebuild the windows for the current displays, keeping card / big cover / lyrics as is.
-    private func relayout() {
+    /// Match the windows to the current displays, keeping card / big cover / lyrics as is.
+    /// Displays that didn't change keep their window; only new or moved ones are built.
+    private func relayout(rebuildAll: Bool = false) {
         guard isShown else { return }
-        hide(resetMode: false)
-        show(fade: false, resetMode: false)
+        let screens = NSScreen.screens
+        var kept: [Surface] = []
+        var stale = surfaces
+        for screen in screens {
+            let id = Self.displayID(screen)
+            if !rebuildAll, let index = stale.firstIndex(where: { $0.displayID == id && $0.screenFrame == screen.frame }) {
+                kept.append(stale.remove(at: index))
+            } else {
+                kept.append(makeSurface(on: screen, fade: false))
+            }
+        }
+        for surface in stale {
+            surface.window.orderOut(nil)
+            surface.window.close()
+        }
+        guard !kept.isEmpty else { return }
+        surfaces = kept
+        if !stale.isEmpty || kept.count != screens.count || rebuildAll {
+            Log.write("lock player: laid out on \(screens.count) display(s)")
+        }
     }
 
-    /// Display changes arrive in bursts; lay out once they settle.
+    /// Lay out right away, then once more after the burst of display notifications settles
+    /// (the final arrangement can arrive a moment after the first notification).
     private func scheduleRelayout() {
-        relayoutWork?.cancel()
         guard isShown else { return }
-        let work = DispatchWorkItem { [weak self] in self?.relayout() }
+        if relayoutWork == nil { relayout() }
+        relayoutWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.relayoutWork = nil
+            self?.relayout()
+        }
         relayoutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    private static func displayID(_ screen: NSScreen) -> CGDirectDisplayID {
+        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
     }
 
     // MARK: Input

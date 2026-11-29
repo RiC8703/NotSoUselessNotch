@@ -46,6 +46,19 @@ enum WallpaperBackdrop {
     ///   - cardFrame: the card's frame in global screen coordinates (AppKit, bottom-left origin).
     static func make(for screen: NSScreen, cardFrame: CGRect, blur: Double = 28) -> NSImage? {
         guard let source = preload(for: screen) else { return nil }
+        let local = cardFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+        let key = "\(NSWorkspace.shared.desktopImageURL(for: screen)?.path ?? "")|\(screen.frame.size)|\(screen.backingScaleFactor)|\(local)|\(blur)"
+        if let cached = crops[key] { return cached }
+        let image = render(source, screen: screen, local: local, blur: blur)
+        if crops.count > 8 { crops.removeAll() }
+        crops[key] = image
+        return image
+    }
+
+    /// Blurred crops by wallpaper, screen and card position.
+    private static var crops: [String: NSImage?] = [:]
+
+    private static func render(_ source: CIImage, screen: NSScreen, local: CGRect, blur: Double) -> NSImage? {
 
         let scale = screen.backingScaleFactor
         let screenSize = CGSize(width: screen.frame.width * scale, height: screen.frame.height * scale)
@@ -59,7 +72,6 @@ enum WallpaperBackdrop {
                              y: (scaled.extent.height - screenSize.height) / 2)
 
         // Card rect in wallpaper pixel space.
-        let local = cardFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
         let crop = CGRect(x: local.minX * scale + offset.x, y: local.minY * scale + offset.y,
                           width: local.width * scale, height: local.height * scale)
 

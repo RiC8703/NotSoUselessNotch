@@ -173,12 +173,17 @@ final class IslandController {
         }
     }
 
-    /// Displays send several change notifications in a burst; act once things settle.
+    /// Move right away, then check once more after the burst of display notifications settles
+    /// (remeasure does nothing if the island is already in the right place).
     private func scheduleRemeasure() {
+        if remeasureWork == nil { remeasure() }
         remeasureWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.remeasure() }
+        let work = DispatchWorkItem { [weak self] in
+            self?.remeasureWork = nil
+            self?.remeasure()
+        }
         remeasureWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     /// Re-detects the notch (or picks a screen for the floating island) and moves the island there.

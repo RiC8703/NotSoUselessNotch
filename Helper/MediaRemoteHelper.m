@@ -13,6 +13,7 @@
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include <math.h>
 
 typedef void (*GetInfoFn)(dispatch_queue_t, void (^)(NSDictionary *));
 typedef void (*GetIsPlayingFn)(dispatch_queue_t, void (^)(Boolean));
@@ -36,6 +37,8 @@ static NSData *lastArtwork;
 static BOOL emitPending;
 
 static void writeLine(NSDictionary *object) {
+    // dataWithJSONObject throws (and aborts the process) on anything JSON can't hold.
+    if (![NSJSONSerialization isValidJSONObject:object]) return;
     NSData *json = [NSJSONSerialization dataWithJSONObject:object options:0 error:nil];
     if (!json) return;
     fwrite(json.bytes, 1, json.length, stdout);
@@ -45,12 +48,24 @@ static void writeLine(NSDictionary *object) {
 
 static id orNull(id value) { return value ?: [NSNull null]; }
 
+/// Numbers only, and finite: some players report NaN or infinity (live streams, unknown length).
+static id number(id value) {
+    if (![value isKindOfClass:NSNumber.class]) return [NSNull null];
+    double d = [value doubleValue];
+    return isfinite(d) ? value : [NSNull null];
+}
+
+/// Strings only (a player could put anything in these fields).
+static id string(id value) {
+    return [value isKindOfClass:NSString.class] ? value : [NSNull null];
+}
+
 static void emitNow(void) {
     getInfo(queue, ^(NSDictionary *info) {
         getIsPlaying(queue, ^(Boolean playing) {
             getClient(queue, ^(id client) {
                 NSString *title = info[@"kMRMediaRemoteNowPlayingInfoTitle"];
-                if (title.length == 0) {
+                if (![title isKindOfClass:NSString.class] || title.length == 0) {
                     lastArtwork = nil;
                     writeLine(@{ @"type": @"state", @"empty": @YES });
                     return;
@@ -62,15 +77,15 @@ static void emitNow(void) {
                     @"bundle": orNull(client ? clientBundleID(client) : nil),
                     @"parent": orNull(client && clientParentBundleID ? clientParentBundleID(client) : nil),
                     @"title": title,
-                    @"artist": orNull(info[@"kMRMediaRemoteNowPlayingInfoArtist"]),
-                    @"album": orNull(info[@"kMRMediaRemoteNowPlayingInfoAlbum"]),
-                    @"duration": orNull(info[@"kMRMediaRemoteNowPlayingInfoDuration"]),
-                    @"elapsed": orNull(info[@"kMRMediaRemoteNowPlayingInfoElapsedTime"]),
-                    @"rate": orNull(info[@"kMRMediaRemoteNowPlayingInfoPlaybackRate"]),
-                    @"id": orNull(info[@"kMRMediaRemoteNowPlayingInfoContentItemIdentifier"]),
+                    @"artist": string(info[@"kMRMediaRemoteNowPlayingInfoArtist"]),
+                    @"album": string(info[@"kMRMediaRemoteNowPlayingInfoAlbum"]),
+                    @"duration": number(info[@"kMRMediaRemoteNowPlayingInfoDuration"]),
+                    @"elapsed": number(info[@"kMRMediaRemoteNowPlayingInfoElapsedTime"]),
+                    @"rate": number(info[@"kMRMediaRemoteNowPlayingInfoPlaybackRate"]),
+                    @"id": string(info[@"kMRMediaRemoteNowPlayingInfoContentItemIdentifier"]),
                 } mutableCopy];
                 NSDate *timestamp = info[@"kMRMediaRemoteNowPlayingInfoTimestamp"];
-                if ([timestamp isKindOfClass:NSDate.class]) out[@"timestamp"] = @(timestamp.timeIntervalSince1970);
+                if ([timestamp isKindOfClass:NSDate.class] && isfinite(timestamp.timeIntervalSince1970)) out[@"timestamp"] = @(timestamp.timeIntervalSince1970);
 
                 // Artwork only when it changes (it's large): "" means "no artwork".
                 NSData *art = info[@"kMRMediaRemoteNowPlayingInfoArtworkData"];

@@ -34,6 +34,8 @@ final class MediaRemoteSource {
     private var input: FileHandle?
     private var buffer = Data()
     private var failures = 0
+    /// When the helper last said it was ready: a crash soon after still counts as a failure.
+    private var readyAt: Date?
     private var stopped = false
 
     private static let script = """
@@ -112,6 +114,10 @@ final class MediaRemoteSource {
         process = nil
         input = nil
         buffer.removeAll()
+        // Ran fine for a while before dying: start the count again. Crashing right after
+        // starting keeps counting, so a helper that can't run gives up instead of looping.
+        if let readyAt, Date().timeIntervalSince(readyAt) > 60 { failures = 0 }
+        readyAt = nil
         failures += 1
         setAvailable(false)
         Log.write("now playing: helper exited (\(status)), failure \(failures)")
@@ -136,7 +142,7 @@ final class MediaRemoteSource {
     private func handle(_ o: [String: Any]) {
         switch o["type"] as? String {
         case "ready":
-            failures = 0
+            readyAt = Date()
             Log.write("now playing: system Now Playing helper running")
             setAvailable(true)
             poll()
