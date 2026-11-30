@@ -2,21 +2,37 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>dev.notsouseless.notch</string>
-    <key>CFBundleName</key><string>NotSoUselessNotch</string>
-    <key>CFBundleDisplayName</key><string>NotSoUselessNotch</string>
-    <key>CFBundleExecutable</key><string>NotSoUselessNotch</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>LSUIElement</key><true/>
-    <key>NSDownloadsFolderUsageDescription</key><string>Your wallpaper is in Downloads. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
-    <key>NSDesktopFolderUsageDescription</key><string>Your wallpaper is on the Desktop. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
-    <key>NSDocumentsFolderUsageDescription</key><string>Your wallpaper is in Documents. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
-    <key>NSLocationUsageDescription</key><string>NotSoUselessNotch shows the weather where you are in the notch. Your location is rounded to about 1 km before it is sent to the weather service.</string>
-    <key>NSLocationWhenInUseUsageDescription</key><string>NotSoUselessNotch shows the weather where you are in the notch. Your location is rounded to about 1 km before it is sent to the weather service.</string>
-    <key>NSCalendarsFullAccessUsageDescription</key><string>NotSoUselessNotch shows your upcoming events in the notch. Nothing is changed or shared.</string>
-    <key>NSAppleEventsUsageDescription</key><string>NotSoUselessNotch reads what Spotify and Music are playing and controls playback from the notch and lock screen.</string>
+	<key>CFBundleDisplayName</key>
+	<string>NotSoUselessNotch</string>
+	<key>CFBundleExecutable</key>
+	<string>NotSoUselessNotch</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.notsouseless.notch</string>
+	<key>CFBundleName</key>
+	<string>NotSoUselessNotch</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.1</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>NotSoUselessNotch reads what Spotify and Music are playing and controls playback from the notch and lock screen.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>NotSoUselessNotch shows your upcoming events in the notch. Nothing is changed or shared.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Your wallpaper is on the Desktop. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Your wallpaper is in Documents. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Your wallpaper is in Downloads. NotSoUselessNotch reads it to draw the glass player on the lock screen.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>NotSoUselessNotch shows the weather where you are in the notch. Your location is rounded to about 1 km before it is sent to the weather service.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>NotSoUselessNotch shows the weather where you are in the notch. Your location is rounded to about 1 km before it is sent to the weather service.</string>
 </dict>
 </plist>
